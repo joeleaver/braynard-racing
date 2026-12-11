@@ -173,6 +173,27 @@ function split(c, u) {
   return [[c[0], a, ab, p], [p, be, e, c[3]]];
 }
 
+// The same curve with its Bezier spans cut (de Casteljau, so its shape is unchanged) until none is
+// longer than about `every` metres: points for a loft's sections to stand on.
+function finer(points, every) {
+  const out = [{ ...points[0] }];
+  for (let k = 1; k < points.length; k++) {
+    const a = points[k - 1], b = points[k];
+    let c = [a.position, add(a.position, a.handle_out), add(b.position, b.handle_in), b.position];
+    const long = Math.hypot(...sub(c[1], c[0])) + Math.hypot(...sub(c[2], c[1])) + Math.hypot(...sub(c[3], c[2]));
+    const n = Math.max(1, Math.ceil(long / every));
+    for (let i = 0; i < n - 1; i++) {
+      const [before, after] = split(c, 1 / (n - i));
+      out[out.length - 1].handle_out = r3(sub(before[1], before[0]));
+      out.push({ position: r3(before[3]), handle_in: r3(sub(before[2], before[3])), handle_out: [0, 0, 0] });
+      c = after;
+    }
+    out[out.length - 1].handle_out = r3(sub(c[1], c[0]));
+    out.push({ ...b, handle_in: r3(sub(c[2], c[3])) });
+  }
+  return out;
+}
+
 // The curve from `d0` to `d1` metres along, as a curve's points.
 function piece(m, d0, d1) {
   let [i0, u0] = locate(m, d0);
@@ -270,8 +291,13 @@ function within(path, centre, mouth) {
   return out;
 }
 
-// The cross-section, round the outline as a Sweep takes it, and the material on each band.
-function section(p, bridge) {
+// The cross-section, round the outline as a Sweep takes it, and the material on each band. `fit`, given
+// only where the banks were fitted to a Height Map (fitBanks), is { left, right, bottom }: each bank runs
+// that many metres down (at least the profile's depth) to its own toe, a wall drops from each toe and the
+// bottom lies flat half a metre below both toes (and below `bottom`), so a bank may reach the ground on its
+// own side however deep the other is. Without it the section is the profile's own: banks p.depth deep
+// and the bottom from toe to toe.
+function section(p, bridge, fit) {
   const y = DECK_Y;
   if (bridge) {
     const w = p.deck + BRIDGE.parapet, h = BRIDGE.height, under = -BRIDGE.under;
@@ -283,9 +309,19 @@ function section(p, bridge) {
     return { outline, faces };
   }
   // The verge sits a step below the deck, so where another road crosses, its deck stays on top.
-  const edge = p.deck + p.kerb, out = edge + p.verge, foot = out + p.depth * p.slope, vy = y - VERGE_STEP;
-  const outline = [[-foot, -p.depth], [foot, -p.depth], [out, vy]];
-  const roles = ["grass", "grass"];                       // the bottom, the right bank
+  const dl = fit && fit.left > p.depth ? fit.left : p.depth;
+  const dr = fit && fit.right > p.depth ? fit.right : p.depth;
+  const edge = p.deck + p.kerb, out = edge + p.verge, vy = y - VERGE_STEP;
+  const footL = out + dl * p.slope, footR = out + dr * p.slope;
+  let outline, roles;
+  if (fit) {
+    const floor = Math.min(fit.bottom, -dl, -dr) - 0.5;
+    outline = [[-footL, floor], [footR, floor], [footR, -dr], [out, vy]];
+    roles = ["grass", "grass", "grass"];                  // the bottom, the right toe's wall, the right bank
+  } else {
+    outline = [[-footL, -dl], [footR, -dr], [out, vy]];
+    roles = ["grass", "grass"];                           // the bottom, the right bank
+  }
   if (p.verge > 0) { outline.push([edge, vy]); roles.push("grass"); }
   outline.push([edge, y]); roles.push("kerb");            // the step up to the deck
   if (p.kerb > 0) { outline.push([p.deck, y]); roles.push("kerb"); }
@@ -293,7 +329,10 @@ function section(p, bridge) {
   if (p.kerb > 0) { outline.push([-edge, y]); roles.push("kerb"); }
   outline.push([-edge, vy]); roles.push("kerb");
   if (p.verge > 0) { outline.push([-out, vy]); roles.push("grass"); }
-  roles.push("grass");                                    // the left bank, back to the start
+  if (fit) {
+    outline.push([-footL, -dl]); roles.push("grass");     // the left bank
+    roles.push("grass");                                  // the left toe's wall, back to the start
+  } else roles.push("grass");                             // the left bank, back to the start
   const faces = {};
   roles.forEach((role, i) => {
     if (role === "grass") faces["band " + (i + 1)] = GRASS;
@@ -322,6 +361,188 @@ function shoulderOut(n, x0, y0, cf, depth) {
   pts.push([xb + toe * n.bank * 2, -depth, "grass"]);
   return pts;
 }
+
+// Up across a path heading `along` (a unit vector), as Playweft's frames take it (pw_components
+// `upright`): +Y laid square to it, or +X where it runs straight up.
+function uprightOf(along) {
+  const unit = (v) => { const l = Math.hypot(...v); return l > 0 ? v.map((x) => x / l) : null; };
+  return unit([-along[0] * along[1], 1 - along[1] * along[1], -along[2] * along[1]])
+    || unit([1 - along[0] * along[0], -along[1] * along[0], -along[2] * along[0]]) || [0, 1, 0];
+}
+
+// The frame an Upright Sweep stands its section in at each of a curve's `points` (no tilt): along the
+// curve's heading there, up as near the world's up as that allows, right across. The heading is the point's
+// handle out, else its handle in; where both are left at the point (a corner), the chord across the nearest
+// step of the span beside it, as Playweft's curve takes a vanished heading (CurvePath::direction).
+function pointFrames(points) {
+  const spanAfter = (i) => [points[i].position, add(points[i].position, points[i].handle_out), add(points[i + 1].position, points[i + 1].handle_in), points[i + 1].position];
+  return points.map((q, i) => {
+    const ways = [() => q.handle_out, () => scaled(q.handle_in, -1)];
+    if (i + 1 < points.length) ways.push(() => { const c = spanAfter(i); return sub(bezier(c, 1 / STEPS), c[0]); });
+    if (i > 0) ways.push(() => { const c = spanAfter(i - 1); return sub(c[3], bezier(c, 1 - 1 / STEPS)); });
+    let h = null;
+    for (const way of ways) { const v = way(); if (len(v) > 1e-9) { h = v; break; } }
+    // Past those (a span of no length), the way to the nearest point standing elsewhere; a curve all at one
+    // point has no way and draws nothing, so any frame does there.
+    for (let k = 1; !h && k < points.length; k++) {
+      if (i + k < points.length && len(sub(points[i + k].position, q.position)) > 1e-9) h = sub(points[i + k].position, q.position);
+      else if (i - k >= 0 && len(sub(q.position, points[i - k].position)) > 1e-9) h = sub(q.position, points[i - k].position);
+    }
+    if (!h) h = [1, 0, 0];
+    const along = scaled(h, 1 / len(h));
+    const up = uprightOf(along);
+    const right = [along[1] * up[2] - along[2] * up[1], along[2] * up[0] - along[0] * up[2], along[0] * up[1] - along[1] * up[0]];
+    return { position: q.position, along, up, right };
+  });
+}
+
+// A point `a` metres right and `b` up of the curve at frame `f` (`path.at`): `path.offset` from a
+// frame taken once, since finding the place on the curve is most of what an offset costs.
+const across = (f, a, b) => {
+  const o = f.position, r = f.right, u = f.up;
+  return [o[0] + r[0] * a + u[0] * b, o[1] + r[1] * a + u[1] * b, o[2] + r[2] * a + u[2] * b];
+};
+
+// The least depth at which each of `rows` has its toe `bury` below the ground, from `from[i]` (row i's
+// least) to `most`, `toe(row, t)` giving the toe at depth `t` as [x, y, z]. Tried every `coarse` metres
+// first, then by `step` inside the bracket that holds the first buried one: two questions to the ground,
+// however many rows. A deeper toe found past a bump is still buried, only deeper than it need be. A row
+// never buried answers Infinity where there is ground under its deepest toe (a hillside falling away more
+// steeply than the bank: the bank never reaches it), and null where there is none (off the map).
+function shallowest(ground, rows, toe, from, most, step, coarse, bury) {
+  const ladders = rows.map((_, i) => {
+    const ladder = [];
+    for (let t = from[i]; t < most - 1e-9; t += coarse) ladder.push(t);
+    ladder.push(Math.max(most, from[i]));
+    return ladder;
+  });
+  const ask = (pairs) => {
+    const toes = pairs.map(([row, t]) => toe(row, t));
+    const heard = ground.at(toes.map((p) => [p[0], p[2]]));
+    return toes.map((p, i) => (heard[i] ? p[1] <= heard[i].height - bury : null));
+  };
+  const first = ask(rows.flatMap((row, i) => ladders[i].map((t) => [row, t])));
+  const out = [], fine = [], of = [];
+  let at = 0;
+  rows.forEach((row, i) => {
+    const ladder = ladders[i], tried = first.slice(at, at + ladder.length);
+    at += ladder.length;
+    const c = tried.indexOf(true);
+    if (c < 0) return out.push(tried[tried.length - 1] === null ? null : Infinity);
+    out.push(ladder[c]);
+    for (let t = c > 0 ? ladder[c - 1] + step : ladder[c]; t < ladder[c] - 1e-9; t += step) {
+      fine.push([row, t]);
+      of.push(i);
+    }
+  });
+  if (fine.length) ask(fine).forEach((buried, j) => { if (buried && fine[j][1] < out[of[j]]) out[of[j]] = fine[j][1]; });
+  return out;
+}
+
+// Banks that reach the ground (Playweft's pw.ground). Every bank built over a Height Map goes through
+// fitBanks: a road's spans and abutment tails, a slip's taper, a turn lane and pocket, and a junction's
+// corner shoulders. A bank's toe stands REACH_BURY below the ground; its depth is found in REACH_STEP
+// steps up to REACH_MAX; every point of a bank's curve carries a section of its own (a point with none would
+// take the Sweep's shared outline, not ease between its neighbours), the points standing at most REACH_EVERY
+// metres apart, and the ground under a section is read every REACH_ACROSS metres across. A bank that never
+// reaches the ground within REACH_MAX (a hillside falling away more steeply than the bank) stops REACH_MAX
+// deep, its toe above the ground: a fill can't meet such a slope, which wants a retaining wall instead.
+const REACH_BURY = 0.5, REACH_STEP = 0.5, REACH_COARSE = 4, REACH_MAX = 40, REACH_ACROSS = 2, REACH_EVERY = 12;
+
+// For each of `frames` (a section's place: pointFrames or path.at) and each of `banks`, the least depth from
+// `least` at which that bank's toe is buried. A bank is a function (i, t) → its toe's distance across
+// (right +) in frame i's section at depth t; the toe stands t below the section's origin. `options`:
+// `atLeast(i, b)`, a bank's least depth at a frame (or undefined), and `offMap(i, b)`, the depth it takes
+// where there is no ground under its toe (else `least`).
+// Each frame then takes, bank by bank, the deepest of its own and its neighbours' (of every frame,
+// `together`), so the toes stay buried where a Sweep eases from one section to the next; where its own toe
+// would then stand clear of the ground (the ground falls away past it), it goes on down to the next depth
+// at which the toe is buried, or keeps its own if there is none.
+// Answers `deep` (per frame, per bank), `lows` and `low`: the lowest ground under each section (from the
+// furthest toe on one side to the furthest on the other, and the origin), less REACH_BURY, as a height in
+// that section's own space, or Infinity where no ground was found; `low` is the lowest of them. A section
+// whose bottom is no higher than its low has ground over all of it.
+function fitBanks(ground, frames, banks, least, together, options) {
+  const opt = options || {};
+  const rows = frames.flatMap((_, i) => banks.map((_, b) => [i, b]));
+  const toe = ([i, b], t) => across(frames[i], banks[b](i, t), -t);
+  const found = shallowest(ground, rows, toe, rows.map(() => least), REACH_MAX, REACH_STEP, REACH_COARSE, REACH_BURY);
+  const own = rows.map(([i, b], k) => {
+    const f = found[k] === null ? (opt.offMap ? opt.offMap(i, b) : least) : Math.min(found[k], REACH_MAX);
+    const min = opt.atLeast ? opt.atLeast(i, b) : undefined;
+    return min !== undefined && min > f ? min : f;
+  });
+  const need = rows.map(([i, b]) => {
+    const near = together ? frames.map((_, j) => j) : [i - 1, i, i + 1].filter((j) => j >= 0 && j < frames.length);
+    return Math.max(...near.map((j) => own[j * banks.length + b]));
+  });
+  const deeper = rows.map((_, k) => k).filter((k) => need[k] > own[k] && found[k] !== null);
+  const settled = own.slice();
+  for (const k of deeper) settled[k] = need[k];
+  if (deeper.length) {
+    const again = shallowest(ground, deeper.map((k) => rows[k]), toe, deeper.map((k) => need[k]), REACH_MAX, REACH_STEP, REACH_COARSE, REACH_BURY);
+    deeper.forEach((k, j) => { if (again[j] === Infinity) settled[k] = own[k]; else if (again[j] !== null) settled[k] = again[j]; });
+  }
+  const deep = frames.map((_, i) => banks.map((_, b) => settled[i * banks.length + b]));
+  // The ground under each section, as a height in the section's own space. On a grade the section's up
+  // leans forward: a section-space height h stands h·up_y above its origin's line and h·up's run (up_x, up_z)
+  // along the road from it, where the ground stands g + h·(up's run · the ground's gradient), the gradient
+  // read off the ground's normal. So h = (g − REACH_BURY − y) / (up_y − up's run · gradient): one reading.
+  const under = [], at = [];
+  deep.forEach((ds, i) => {
+    const xs = ds.map((t, b) => banks[b](i, t));
+    const from = Math.min(0, ...xs), to = Math.max(0, ...xs);
+    const cnt = Math.max(1, Math.ceil((to - from) / REACH_ACROSS));
+    for (let j = 0; j <= cnt; j++) {
+      under.push(i);
+      at.push(across(frames[i], from + ((to - from) * j) / cnt, 0));
+    }
+  });
+  const lows = frames.map(() => Infinity);
+  ground.at(at.map((q) => [q[0], q[2]])).forEach((g, j) => {
+    if (!g) return;
+    const up = frames[under[j]].up, n = g.normal;
+    // Where the ground leans more than half way to the road's up along it, its gradient says little
+    // about the ground a section's height away: read it as level there.
+    const lean = n[1] > 0 ? (up[0] * -n[0] + up[2] * -n[2]) / n[1] : 0;
+    const h = (g.height - REACH_BURY - at[j][1]) / (lean < up[1] / 2 ? up[1] - lean : up[1]);
+    lows[under[j]] = Math.min(lows[under[j]], h);
+  });
+  return { deep, lows, low: Math.min(...lows) };
+}
+
+// How far out a road's bank toe stands at depth `t` (natural or stepped, `level` without its crossfall).
+// The fit asks this thousands of times per road, so it is worked out from where the shoulder ends
+// (kept per profile and level) as shoulderOut's last point would be, not by building the shoulder. The ends
+// are kept per profile object (weakly, so a widened copy's go with it): ask with one object per shape.
+const SHOULDER_ENDS = new WeakMap();
+function roadToe(p, natural, level, t) {
+  if (!natural) return p.deck + p.kerb + p.verge + Math.max(t, p.depth) * p.slope;
+  const n = p.natural;
+  let ends = SHOULDER_ENDS.get(p);
+  if (!ends) {
+    const half = p.deck + p.kerb;
+    // The shoulder's end, before the bank: shoulderOut's third point from last.
+    ends = [0, n.crossfall].map((cf) => { const sh = shoulderOut(n, half, DECK_Y - half * cf, cf, n.depth); return sh[sh.length - 3]; });
+    SHOULDER_ENDS.set(p, ends);
+  }
+  const [x, y] = ends[level ? 0 : 1], depth = Math.max(t, n.depth);
+  const toe = Math.min(0.3, Math.max(0, (y + depth) / 2));
+  return x + (y + depth + toe) * n.bank;                              // shoulderOut's toe: xb + 2·toe·bank
+}
+
+// The drawn ground (Playweft's pw.ground) of the Height Map an object's `terrain` names, for fitting banks
+// to: null with no terrain set, where the ground can't be read there, or on an editor whose builders
+// can't read the ground at all (before Playweft #780). Without it everything builds as with no terrain.
+const groundOf = (object) => (object.refs && object.refs.terrain && typeof pw.ground === "function" ? pw.ground(object.refs.terrain) : null);
+
+// A road's own section fitted to the ground (`fit`, as section's).
+function roadSection(p, natural, level, fit) {
+  return natural ? naturalSection(p, level, undefined, fit) : section(p, false, fit);
+}
+
+// A road's two banks for fitBanks, `levels[i]` saying which frames are level (natural only).
+const roadBanks = (p, natural, levels) => [(i, t) => -roadToe(p, natural, levels[i], t), (i, t) => roadToe(p, natural, levels[i], t)];
 
 // How far before a junction's line the centre line turns to long warning dashes.
 const WARN = 30;
@@ -470,20 +691,37 @@ function padMarks(arms, rules, pad, round, junction) {
 }
 
 // The whole natural cross-section: a crowned deck, edge strips, rolled shoulders and banks. `level`
-// takes the crossfall away (where the road meets a junction). Same number of points either way.
-function naturalSection(p, level, deep) {
-  const n = p.natural, cf = level ? 0 : n.crossfall, y = DECK_Y, depth = deep > n.depth ? deep : n.depth;
+// takes the crossfall away (where the road meets a junction). Same number of points either way. Its banks
+// run `deep` metres down (at least the profile's depth), or, with `fit` (as section's: only where the banks
+// were fitted to a Height Map), `fit.left` and `fit.right` to toes with walls under them and a flat bottom
+// half a metre below both toes and below `fit.bottom`.
+function naturalSection(p, level, deep, fit) {
+  const n = p.natural, cf = level ? 0 : n.crossfall, y = DECK_Y;
   const half = p.deck + p.kerb;
-  const right = [[0, y, "deck"], [half, y - half * cf, "deck"]].concat(shoulderOut(n, half, y - half * cf, cf, depth));
-  // Round the outline as a Sweep takes it: the bottom, up the right side to the crown, down the left.
-  const pts = [[-right[right.length - 1][0], -depth, "grass"]];      // bottom-left; its segment is the bottom
-  for (let i = right.length - 1; i >= 0; i--) {
-    const [a, b] = right[i];
-    // The segment from this point onward (towards the crown) has the role of the segment leading to it.
-    pts.push([a, b, i > 0 ? right[i][2] : "deck"]);
+  const shoulder = (d) => [[0, y, "deck"], [half, y - half * cf, "deck"]].concat(shoulderOut(n, half, y - half * cf, cf, d));
+  let pts;
+  if (fit) {
+    const dl = fit.left > n.depth ? fit.left : n.depth, dr = fit.right > n.depth ? fit.right : n.depth;
+    const right = shoulder(dr), left = shoulder(dl);
+    const floor = Math.min(fit.bottom, -dl, -dr) - 0.5;
+    // Round the outline as a Sweep takes it: the bottom, up the right toe's wall and side to the crown,
+    // down the left side to its toe, and its wall back to the start.
+    pts = [[-left[left.length - 1][0], floor, "grass"], [right[right.length - 1][0], floor, "grass"]];
+    for (let i = right.length - 1; i >= 0; i--) pts.push([right[i][0], right[i][1], i > 0 ? right[i][2] : "deck"]);
+    for (let i = 1; i < left.length; i++) pts.push([-left[i][0], left[i][1], i + 1 < left.length ? left[i + 1][2] : "grass"]);
+  } else {
+    const depth = deep > n.depth ? deep : n.depth;
+    const right = shoulder(depth);
+    // Round the outline as a Sweep takes it: the bottom, up the right side to the crown, down the left.
+    pts = [[-right[right.length - 1][0], -depth, "grass"]];          // bottom-left; its segment is the bottom
+    for (let i = right.length - 1; i >= 0; i--) {
+      const [a, b] = right[i];
+      // The segment from this point onward (towards the crown) has the role of the segment leading to it.
+      pts.push([a, b, i > 0 ? right[i][2] : "deck"]);
+    }
+    for (let i = 1; i < right.length; i++) pts.push([-right[i][0], right[i][1], i + 1 < right.length ? right[i + 1][2] : "grass"]);
+    pts.pop();                                                        // the last is the bottom-left again
   }
-  for (let i = 1; i < right.length; i++) pts.push([-right[i][0], right[i][1], i + 1 < right.length ? right[i + 1][2] : "grass"]);
-  pts.pop();                                                          // the last is the bottom-left again
   // Each point's role names the segment from it to the next.
   const roles = pts.map((q, i) => {
     if (i === 0) return "grass";                                      // the bottom
@@ -568,6 +806,7 @@ pw.defineComponent("road", {
     }
     const sideMarks = sideMarksOf(object, path, m.total);
     const terrain = object.refs && object.refs.terrain ? object.refs.terrain.id : null;
+    const reach = groundOf(object);
     let pieces = piecesOf(m.total, road.span > 0 ? road.span : p.span, rep, bridge, gaps).filter((q) => q.kind !== "gap");
     const natural = isNatural(road);
     // A natural road eases its crossfall to level over EASE metres before each junction mouth, so its
@@ -598,10 +837,101 @@ pw.defineComponent("road", {
     const ground = object.refs && object.refs.ground ? object.refs.ground.id : null;
     const bridgeEnds = [];
     for (const pc of pieces) if (pc.kind === "bridge") bridgeEnds.push(pc.d0, pc.d1);
+    // How deep the bank runs at a distance along the road: deep at a bridge's ends, easing back.
+    const deepAt = (d) => {
+      let near = Infinity;
+      for (const b of bridgeEnds) near = Math.min(near, Math.abs(d - b));
+      return near >= FILL_RUN ? 0 : p.natural.depth + (FILL_DEPTH - p.natural.depth) * (1 - near / FILL_RUN);
+    };
+    // Over a Height Map, each end of a bridge has its abutment tail's banks fitted to the ground under the
+    // tail (level, as the road is there; FILL_DEPTH deep off the map), and the span meeting it takes at least
+    // those depths at the joint; the tail then takes the span's (fitStretch), so the two meet in one section.
+    const tails = [];
+    if (reach && natural) {
+      for (const pc of pieces) {
+        if (pc.kind !== "bridge") continue;
+        const run = Math.min(ABUTMENT, pc.d1 - pc.d0);
+        for (const [at, dir] of [[pc.d0, 1], [pc.d1, -1]]) {
+          const frames = [0, 0.5, 1].map((f) => path.at(at + dir * f * run));
+          const { deep, low } = fitBanks(reach, frames, roadBanks(p, true, [true, true, true]), p.natural.depth, true, { offMap: () => FILL_DEPTH });
+          tails.push({ at, deep: deep[0], low, section: null });
+        }
+      }
+    }
+    const tailAt = (d) => tails.find((t) => Math.abs(t.at - d) < 0.01);
     const count = pieces.length;
+    // Each span's curve points (over a Height Map, at most REACH_EVERY metres apart); the joint between two
+    // spans is one point, exactly.
+    const spanPoints = [];
+    let last = null, lastEnd = -1;
+    for (const { d0, d1, kind } of pieces) {
+      const points = reach && kind !== "bridge" ? finer(piece(m, d0, d1), REACH_EVERY) : piece(m, d0, d1);
+      if (last && Math.abs(d0 - lastEnd) < 0.01) points[0].position = last;
+      last = points[points.length - 1].position;
+      lastEnd = d1;
+      spanPoints.push(points);
+    }
+    // Over a Height Map every point of an unbroken stretch of road (spans joined end to end, between
+    // junctions and bridges) carries its own section, its banks reaching the ground: a point without one
+    // would take the Sweep's shared outline (the first point's) rather than ease between its neighbours.
+    // Each section is placed in its own point's frame, as the Sweep draws it there. The stretch is fitted
+    // at once, so the two spans meeting at a joint carry the same banks there, over a bottom no higher than
+    // either span's. Off the map a bank is as deep as it is with no Height Map (deepAt near a bridge).
+    const fitStretch = (k0, k1) => {
+      const all = [], levels = [], along = [], of = [];       // of[j][i]: the frame of span k0 + j's point i
+      for (let k = k0; k <= k1; k++) {
+        const pts = spanPoints[k], { d0, d1, levelStart, levelEnd } = pieces[k], idx = [];
+        let d = d0;
+        pts.forEach((q, i) => {
+          if (i > 0) d += Math.hypot(q.position[0] - pts[i - 1].position[0], q.position[2] - pts[i - 1].position[2]);
+          const lvl = natural && EASE_LOFT && ((i === 0 && levelStart) || (i === pts.length - 1 && levelEnd));
+          if (i === 0 && k > k0) {
+            // The joint: the span before's last point, heading on as this span's first does.
+            const f = all.length - 1;
+            all[f] = { position: all[f].position, handle_in: all[f].handle_in, handle_out: q.handle_out };
+            levels[f] = levels[f] || lvl;
+            idx.push(f);
+            return;
+          }
+          idx.push(all.length);
+          all.push(q);
+          levels.push(lvl);
+          along.push(Math.min(d, d1));
+        });
+        of.push(idx);
+      }
+      const t0 = tailAt(pieces[k0].d0), t1 = tailAt(pieces[k1].d1), end = all.length - 1;
+      const { deep, lows } = fitBanks(reach, pointFrames(all), roadBanks(p, natural, levels), natural ? p.natural.depth : p.depth, false, {
+        offMap: (i) => (natural ? Math.max(p.natural.depth, deepAt(along[i])) : p.depth),
+        atLeast: (i, b) => (i === 0 && t0 ? t0.deep[b] : i === end && t1 ? t1.deep[b] : undefined),
+      });
+      // One bottom per span, the lowest under any of its sections; at a joint, the lower of the two spans'.
+      const spanLow = of.map((idx) => Math.min(...idx.map((f) => lows[f])));
+      const bottomAt = (j, i) => Math.min(spanLow[j], i === 0 && j > 0 ? spanLow[j - 1] : Infinity, i === of[j].length - 1 && j + 1 < of.length ? spanLow[j + 1] : Infinity);
+      of.forEach((idx, j) => {
+        const pts = spanPoints[k0 + j], { levelStart, levelEnd } = pieces[k0 + j];
+        idx.forEach((f, i) => {
+          const lvl = natural && EASE_LOFT && ((i === 0 && levelStart) || (i === pts.length - 1 && levelEnd));
+          pts[i].section = roadSection(p, natural, lvl, { left: deep[f][0], right: deep[f][1], bottom: bottomAt(j, i) }).outline;
+        });
+      });
+      // An abutment tail at either end takes that end's banks (at least its own, from atLeast).
+      if (t0) t0.section = naturalSection(p, true, undefined, { left: deep[0][0], right: deep[0][1], bottom: Math.min(t0.low, bottomAt(0, 0)) });
+      if (t1) t1.section = naturalSection(p, true, undefined, { left: deep[end][0], right: deep[end][1], bottom: Math.min(t1.low, bottomAt(of.length - 1, of[of.length - 1].length - 1)) });
+    };
+    if (reach) {
+      for (let k = 0; k < count; ) {
+        if (pieces[k].kind === "bridge") { k++; continue; }
+        let e = k;
+        while (e + 1 < count && pieces[e + 1].kind !== "bridge" && Math.abs(pieces[e + 1].d0 - pieces[e].d1) < 0.01) e++;
+        fitStretch(k, e);
+        k = e + 1;
+      }
+      // A tail with no road meeting it (a bridge at the curve's end) keeps its own fit.
+      for (const t of tails) if (!t.section) t.section = naturalSection(p, true, undefined, { left: t.deep[0], right: t.deep[1], bottom: t.low });
+    }
     const name = (k) => "span " + (k + 1);
     const out = [];
-    let last = null, lastEnd = -1;
     let cutRun = [], cuts = 0;
     const flushCut = () => {
       if (cutRun.length >= 2) {
@@ -619,21 +949,16 @@ pw.defineComponent("road", {
     for (let k = 0; k < count; k++) {
       const { d0, d1, kind, levelStart, levelEnd } = pieces[k];
       const isBridge = kind === "bridge";
-      const points = piece(m, d0, d1);
-      if (last && Math.abs(d0 - lastEnd) < 0.01) points[0].position = last;   // the joint is one point, exactly
-      last = points[points.length - 1].position;
-      lastEnd = d1;
+      const points = spanPoints[k];
       const joinsBefore = k > 0 && Math.abs(pieces[k - 1].d1 - d0) < 0.01;
       const joinsAfter = k + 1 < count && Math.abs(pieces[k + 1].d0 - d1) < 0.01;
-      const { outline, faces } = natural && !isBridge ? naturalSection(p, false) : section(p, isBridge);
-      // How deep the bank runs at a distance along the road: deep at a bridge's ends, easing back.
-      const deepAt = (d) => {
-        let near = Infinity;
-        for (const b of bridgeEnds) near = Math.min(near, Math.abs(d - b));
-        return near >= FILL_RUN ? 0 : p.natural.depth + (FILL_DEPTH - p.natural.depth) * (1 - near / FILL_RUN);
-      };
+      // Over a Height Map every point of a road span carries its own section already (fitStretch), of the
+      // fitted shape, whose bands (and so faces) are numbered as its own.
+      const fitted = reach && !isBridge;
+      const { outline, faces } = fitted ? roadSection(p, natural, false, { left: 0, right: 0, bottom: Infinity })
+        : natural && !isBridge ? naturalSection(p, false) : section(p, isBridge);
       const deepSpan = natural && !isBridge && bridgeEnds.some((b) => b > d0 - FILL_RUN && b < d1 + FILL_RUN);
-      if (deepSpan) {
+      if (!fitted && deepSpan) {
         // Every point carries its own section (a loft), by its distance along: the chord length from d0.
         let along = d0;
         points.forEach((q, i) => {
@@ -641,7 +966,7 @@ pw.defineComponent("road", {
           const lvl = EASE_LOFT && ((i === 0 && levelStart) || (i === points.length - 1 && levelEnd));
           q.section = naturalSection(p, lvl, deepAt(Math.min(along, d1))).outline;
         });
-      } else if (EASE_LOFT && natural && !isBridge && (levelStart || levelEnd)) {
+      } else if (!fitted && EASE_LOFT && natural && !isBridge && (levelStart || levelEnd)) {
         const flatSec = naturalSection(p, true).outline;
         points[0].section = levelStart ? flatSec : outline;
         points[points.length - 1].section = levelEnd ? flatSec : outline;
@@ -651,7 +976,9 @@ pw.defineComponent("road", {
       const atMouth = (d) => gaps.some((g) => Math.abs(g[0] - d) < 0.01 || Math.abs(g[1] - d) < 0.01);
       if (!isBridge && atMouth(d0)) delete faces["start"];
       if (!isBridge && atMouth(d1)) delete faces["end"];
-      const shape = { shape: "Sweep", outline, follow: "Upright", rings: "Square", interval: road.interval, faces, blend: isBridge ? 0 : road.blend };
+      // The shared outline is the profile's own, as with no Height Map; a fitted span's (whose every point
+      // carries a section of the fitted shape) is its first point's.
+      const shape = { shape: "Sweep", outline: fitted ? points[0].section : outline, follow: "Upright", rings: "Square", interval: road.interval, faces, blend: isBridge ? 0 : road.blend };
       const lines = isBridge ? null : marksOn(linesOn(mouths, d0, d1), sideMarks, d0, d1);
       // A bridge's span joins the ground's group too (hard, at blend 0): built in a group of its own its deck
       // met the blended road's at a sub-centimetre seam that read as a ragged crest at kart height (Playweft).
@@ -678,12 +1005,14 @@ pw.defineComponent("road", {
         // Under the bridge's own width the tail starts a little below the deck: a top level with it tied
         // with the deck for the surface and showed through as grass; much lower, and the road's rounded end
         // left a groove at the joint. Beyond the parapets it carries the shoulder on.
-        const sec = naturalSection(p, true, FILL_DEPTH);
+        // Over a Height Map each tail has its own section (above); otherwise both are FILL_DEPTH deep.
+        const secOf = (end) => (reach ? tailAt(end === "start" ? d0 : d1).section : naturalSection(p, true, FILL_DEPTH));
         const sink = p.natural.depth + 2;
         const w = p.deck + BRIDGE.parapet, below = DECK_Y - ABUT_BELOW;
-        const top = sec.outline.map(([a, b]) => [a, Math.abs(a) <= w ? Math.min(b, below) : b]);
-        const sunk = top.map(([a, b]) => [a, Math.round((b - sink) * 1000) / 1000]);
         for (const [end, from, to] of [["start", d0, Math.min(d1, d0 + ABUTMENT)], ["end", Math.max(d0, d1 - ABUTMENT), d1]]) {
+          const sec = secOf(end);
+          const top = sec.outline.map(([a, b]) => [a, Math.abs(a) <= w ? Math.min(b, below) : b]);
+          const sunk = top.map(([a, b]) => [a, Math.round((b - sink) * 1000) / 1000]);
           const pts = piece(m, from, to);
           pts[0].section = end === "start" ? top : sunk;
           pts[pts.length - 1].section = end === "start" ? sunk : top;
@@ -724,6 +1053,7 @@ pw.defineComponent("road_fill", {
   reach: pw.float(12, { unit: "m", range: [1, 60], doc: "The widest gap between two roads' shoulders that is laid level." }),
   steep: pw.float(0.5, { range: [0.05, 2], doc: "The steepest the level ground may be across the gap (rise over run). Steeper pairs, one road well above the other, are left alone." }),
   blend: pw.float(1.5, { unit: "m", range: [0, 10], doc: "How far the laid ground melts into the ground and the roads' banks." }),
+  terrain: pw.object({ doc: "The ground's own shape (its Height Map): the laid ground's bottom stays under it." }),
 }, {
   build(fill, object) {
     return buildFill(fill, object);
@@ -756,6 +1086,7 @@ function buildFill(fill, object) {
     roads.push({ id: b.id, m, path, sx, sy, samples, terrain: typeof c.road.terrain === "string" ? c.road.terrain : null });
   }
   if (roads.length < 2) return [];
+  const ground = groundOf(object);
   // A grid of every sample, so each finds its near neighbours on the other roads quickly.
   const CELL = 30, grid = new Map(), key = (x, z) => Math.floor(x / CELL) + "," + Math.floor(z / CELL);
   roads.forEach((r, i) => r.samples.forEach((s, k) => {
@@ -783,7 +1114,7 @@ function buildFill(fill, object) {
   roads.forEach((A, i) => {
     let run = null;
     const flush = () => {
-      if (run && run.k1 > run.k0) out.push(...layFill(A, roads[run.j], run, reach, steep, blend, gapOf, object, ++runs));
+      if (run && run.k1 > run.k0) out.push(...layFill(A, roads[run.j], run, reach, steep, blend, gapOf, object, ++runs, ground));
       run = null;
     };
     A.samples.forEach((s, k) => {
@@ -810,7 +1141,7 @@ function buildFill(fill, object) {
 // One stretch of level ground between road A and road B, from A's sample k0 to k1: a cut down to the line
 // between the two shoulders' outer edges (where the ground stands above it), then a fill up to it. One sample
 // on past each end its line sinks below both shoulders and the cut rises above them, so both ease out.
-function layFill(A, B, run, reach, steep, blend, gapOf, object, n) {
+function layFill(A, B, run, reach, steep, blend, gapOf, object, n, ground) {
   const d0 = Math.max(0, A.samples[run.k0].d - FILL_STEP), d1 = Math.min(A.m.total, A.samples[run.k1].d + FILL_STEP);
   // B's nearest sample to a point, and the gap there.
   // B's point beside a point of A: where A's sideways line through it crosses B (B's samples joined
@@ -867,9 +1198,32 @@ function layFill(A, B, run, reach, steep, blend, gapOf, object, n) {
     const hl = xl === inner ? hIn : hOut, hr = xl === inner ? hOut : hIn;
     const sink = g.end ? 1.0 : 0, lift = g.end ? 0.8 : 0;
     q.section = [[r(xl), r(low - 3)], [r(xr), r(low - 3)], [r(xr), r(hr - sink)], [r(xl), r(hl - sink)]];
+    q._f = f;
     cutPts.push({ position: q.position, handle_in: q.handle_in, handle_out: q.handle_out,
       section: [[r(xl), r(hl + lift)], [r(xr), r(hr + lift)], [r(xr), r(high + CUT_H)], [r(xl), r(high + CUT_H)]] });
   }
+  // Over a Height Map (`ground`) the bottom also lies REACH_BURY under the lowest ground across the gap, so
+  // where the ground falls away between the roads the ground meets the fill's sides, not its underside.
+  if (ground) {
+    const under = [], of = [];
+    points.forEach((q, i) => {
+      const [[xl], [xr]] = q.section;
+      const cnt = Math.max(1, Math.ceil((xr - xl) / REACH_ACROSS));
+      for (let j = 0; j <= cnt; j++) {
+        const at = across(q._f, xl + ((xr - xl) * j) / cnt, 0);
+        under.push([at[0], at[2]]);
+        of.push([i, at[1]]);
+      }
+    });
+    const lows = points.map(() => Infinity);
+    ground.at(under).forEach((g, j) => { if (g) lows[of[j][0]] = Math.min(lows[of[j][0]], g.height - REACH_BURY - of[j][1]); });
+    points.forEach((q, i) => {
+      const b = r(Math.min(q.section[0][1], lows[i]));
+      q.section[0][1] = b;
+      q.section[1][1] = b;
+    });
+  }
+  for (const q of points) delete q._f;
   const kids = [];
   const terrain = A.terrain || B.terrain;
   if (terrain) {
@@ -1341,8 +1695,9 @@ function islandChild(name, outline2d, top, plane, ground) {
 
 // A Sweep of a natural shoulder along a junction corner's run: the run's points at the pad's height,
 // the section starting half a metre in on the pad and rolling down outward (to the right going round).
-// A tight corner gets a shallower bank, so the shoulder never folds over its own arc's centre.
-function shoulderSweep(p, corner, heightAt) {
+// A tight corner gets a shallower bank, so the shoulder never folds over its own arc's centre. Over a
+// Height Map (`ground`) every point carries its own section, its bank reaching the ground there.
+function shoulderSweep(p, corner, heightAt, ground) {
   const pts = [];
   for (const q of corner.points) {
     if (pts.length && Math.hypot(q[0] - pts[pts.length - 1][0], q[2] - pts[pts.length - 1][2]) < 0.2) continue;
@@ -1352,31 +1707,37 @@ function shoulderSweep(p, corner, heightAt) {
   const n = p.natural;
   // How far out the shoulder may reach: on a corner's arc, less than the arc's radius, or it folds over
   // the arc's centre into a fin. Shallower banks first; if even the shallowest is too wide, the part
-  // beyond the rolled shoulder is squeezed in.
+  // beyond the rolled shoulder is squeezed in. A bank deeper than the profile's (reaching the ground) is
+  // squeezed the same way.
   const room = isFinite(corner.radius) ? 0.8 * corner.radius : Infinity;
-  let depth = n.depth, out = shoulderOut(n, 0, 0, 0, depth);
-  while (out[out.length - 1][0] > room && depth > 0.3) {
-    depth = Math.max(0.3, depth - 0.1);
-    out = shoulderOut(n, 0, 0, 0, depth);
-  }
-  const foot = out[out.length - 1][0];
-  if (foot > room) {
+  const squeezed = (depth) => {
+    const out = shoulderOut(n, 0, 0, 0, depth);
+    const foot = out[out.length - 1][0];
+    if (foot <= room) return out;
     const keep = out[4][0];                                  // the end of the rolled shoulder
     const k = Math.max(0.05, (room - keep) / Math.max(0.01, foot - keep));
-    out = out.map(([a, b, r], i) => [i > 4 ? keep + (a - keep) * k : Math.min(a, room), b, r]);
-  }
-  const outline = [[-0.5, -depth], [out[out.length - 1][0], -depth]];
-  const roles = ["grass"];
-  for (let i = out.length - 2; i >= 0; i--) { outline.push([out[i][0], out[i][1]]); roles.push(out[i + 1][2]); }
-  outline.push([0, 0]); roles.push(out[0][2]);
-  outline.push([-0.5, 0]); roles.push("deck");
-  roles.push("grass");                                    // the inside wall, back to the start
-  // Going round the pad this way the pad is on the run's right (a Sweep's +across), so the shoulder
-  // goes on its left: the same shape mirrored, still going round the same way.
-  const mirrored = outline.map(([a, b]) => [-a, b]).reverse();
-  const mroles = roles.slice(0, -1).reverse().concat(roles.slice(-1));
-  outline.length = 0; outline.push(...mirrored);
-  roles.length = 0; roles.push(...mroles);
+    return out.map(([a, b, r], i) => [i > 4 ? keep + (a - keep) * k : Math.min(a, room), b, r]);
+  };
+  let depth = n.depth;
+  while (shoulderOut(n, 0, 0, 0, depth).at(-1)[0] > room && depth > 0.3) depth = Math.max(0.3, depth - 0.1);
+  // The outline at a bank `d` deep over a bottom no higher than `bottom`, and each band's role.
+  const outlineOf = (d, bottom) => {
+    const out = squeezed(d), floor = Math.min(bottom, -d);
+    const outline = [[-0.5, floor], [out[out.length - 1][0], floor]];
+    const roles = ["grass"];
+    for (let i = out.length - 2; i >= 0; i--) { outline.push([out[i][0], out[i][1]]); roles.push(out[i + 1][2]); }
+    outline.push([0, 0]); roles.push(out[0][2]);
+    outline.push([-0.5, 0]); roles.push("deck");
+    roles.push("grass");                                    // the inside wall, back to the start
+    // Going round the pad this way the pad is on the run's right (a Sweep's +across), so the shoulder
+    // goes on its left: the same shape mirrored, still going round the same way.
+    const r3o = (a) => [Math.round(a[0] * 1000) / 1000, Math.round(a[1] * 1000) / 1000];
+    return {
+      outline: outline.map(([a, b]) => [-a, b]).reverse().map(r3o),
+      roles: roles.slice(0, -1).reverse().concat(roles.slice(-1)),
+    };
+  };
+  const { outline, roles } = outlineOf(depth, -depth);
   // The end faces stay the pad's tarmac: they stand at the mouths, where a grass face showed as a thin
   // green line across the road wherever it rose a hair above the deck.
   const faces = {};
@@ -1389,9 +1750,13 @@ function shoulderSweep(p, corner, heightAt) {
     const h = scaled(sub(b, a), i === 0 || i === pts.length - 1 ? 1 / 3 : 1 / 6);
     return { position: r3(q), handle_in: r3(scaled(h, -1)), handle_out: r3(h) };
   });
-  const r3o = (a) => [Math.round(a[0] * 1000) / 1000, Math.round(a[1] * 1000) / 1000];
+  if (ground) {
+    // The shoulder is on the run's left: its toe stands at minus the squeezed foot.
+    const { deep, low } = fitBanks(ground, pointFrames(points), [(i, t) => -squeezed(t).at(-1)[0]], depth, false);
+    points.forEach((q, i) => { q.section = outlineOf(deep[i][0], low).outline; });
+  }
   return {
-    shape: { shape: "Sweep", outline: outline.map(r3o), follow: "Upright", rings: "Square", interval: 1, faces },
+    shape: { shape: "Sweep", outline: points[0].section || outline, follow: "Upright", rings: "Square", interval: 1, faces },
     curve: { closed: false, points },
   };
 }
@@ -1481,7 +1846,31 @@ function buildJunction(junction, object) {
     });
   }
   if (arms.length < 2) return children;
-  const depth = junction.depth;
+  // Over a Height Map the pad (and a verge ring) runs down until its bottom is REACH_BURY under the ground
+  // all round its edge and at its middle, so the ground meets its walls, never its underside. It is laid on
+  // the junction's plane (onPlane), `depth` thick square to it: under a point of its top its bottom stands
+  // depth/L lower (L = |(b, 1, c)|) and depth·(b, c)/L across, so the ground is read there, each round where
+  // the last round's depth puts it, until the depth settles (the change shrinks by the plane's slope times
+  // the ground's each round).
+  const reach = groundOf(object);
+  const depthUnder = (ring, top) => {
+    if (!reach) return junction.depth;
+    const at = ring.concat([[0, 0, 0]]);
+    const L = Math.hypot(plane.b, 1, plane.c);
+    let depth = junction.depth;
+    for (let round = 0; round < 4; round++) {
+      const s = depth / L;
+      let need = junction.depth;
+      reach.at(at.map((q) => [q[0] + plane.b * s, q[2] + plane.c * s])).forEach((g, i) => {
+        if (g) need = Math.max(need, L * (top + plane.b * at[i][0] + plane.c * at[i][2] - g.height + REACH_BURY));
+      });
+      need = Math.min(need, REACH_MAX);
+      const moved = Math.abs(need - depth);
+      depth = need;
+      if (moved < 0.01) break;
+    }
+    return depth;
+  };
   // The pad: tarmac on top only; its walls and bottom are grass, so where a round passes over its edge
   // it reads as a kerbed apron into the verge.
   const round = pick(junction.kind, ["crossroads", "roundabout"]) === "roundabout";
@@ -1489,6 +1878,7 @@ function buildJunction(junction, object) {
   const flareR = junction.flare > 0 ? junction.flare : 10;
   const shapeOf = (widen, reach) => round ? roundaboutOutline(arms, widen, outer, flareR, reach) : outlineOf(arms, widen, junction.radius, reach);
   const padRing = shapeOf(0, OVERLAP);
+  const depth = depthUnder(padRing, y);
   const pad = onPlane(padRing, y, plane.b, plane.c, depth);
   const padFaces = { bottom: GRASS };
   for (let w = 1; w <= pad.outline.length; w++) padFaces["wall " + w] = GRASS;
@@ -1529,7 +1919,7 @@ function buildJunction(junction, object) {
         { from: corner.from, points: corner.points.slice(corner.split), radius: corner.radius },
       ] : [corner];
       parts.forEach((part, k) => {
-        const sh = shoulderSweep(prof, part, (q) => y + plane.b * q[0] + plane.c * q[2]);
+        const sh = shoulderSweep(prof, part, (q) => y + plane.b * q[0] + plane.c * q[2], reach);
         if (!sh) return;
         sh.shape.blend = junction.verge_blend;
         if (ground) sh.shape[JOINS] = ground;
@@ -1537,10 +1927,11 @@ function buildJunction(junction, object) {
       });
     });
   } else if (verge > 0) {
-    const ring = onPlane(shapeOf(verge, OVERLAP), y - VERGE_STEP, plane.b, plane.c, depth);
+    const vRing = shapeOf(verge, OVERLAP), vDepth = depthUnder(vRing, y - VERGE_STEP);
+    const ring = onPlane(vRing, y - VERGE_STEP, plane.b, plane.c, vDepth);
     const vShape = { shape: "Extrude", outline: ring.outline, blend: junction.verge_blend };
     if (ground) vShape[JOINS] = ground;
-    children.push({ name: "verge", position: ring.position, rotation: ring.rotation, scale: [1, depth, 1], components: { world_shape: vShape, material: { asset: GRASS } } });
+    children.push({ name: "verge", position: ring.position, rotation: ring.rotation, scale: [1, vDepth, 1], components: { world_shape: vShape, material: { asset: GRASS } } });
   }
   if (round) {
     // The island in the middle, and a splitter island in each arm's mouth along its centre line, from
@@ -1623,12 +2014,14 @@ function throughMatrix(curve, m) {
 
 // The taper's cross-section on the right of the path, `w` metres wide beyond the main road's edge `e`:
 // a deck strip from just inside the main road's deck out to e + w, then a verge a step lower and a bank
-// down into the ground, as a road's own section. Answers the outline and each band's role.
-function taperSection(p, e, w, mirror, natural) {
-  if (natural) return taperNatural(p, e, w, mirror);
-  const y = DECK_Y, vy = y - VERGE_STEP;
-  const inner = e - 0.3, out = e + w, vout = out + p.verge, foot = vout + p.depth * p.slope;
-  let outline = [[inner, -p.depth], [foot, -p.depth], [vout, vy], [out, vy], [out, y], [inner, y]];
+// down into the ground, as a road's own section. The bank runs `deep` metres down (at least the profile's
+// depth) and the bottom lies no higher than `bottom`, when given. Answers the outline and each band's role.
+function taperSection(p, e, w, mirror, natural, deep, bottom) {
+  if (natural) return taperNatural(p, e, w, mirror, deep, bottom);
+  const y = DECK_Y, vy = y - VERGE_STEP, depth = deep > p.depth ? deep : p.depth;
+  const floor = Math.min(bottom === undefined ? Infinity : bottom, -depth);
+  const inner = e - 0.3, out = e + w, vout = out + p.verge, foot = vout + depth * p.slope;
+  let outline = [[inner, floor], [foot, floor], [vout, vy], [out, vy], [out, y], [inner, y]];
   let roles = ["grass", "grass", "grass", "kerb", "deck", "grass"];
   if (mirror) {
     // The same shape on the left, still going round the same way.
@@ -1640,12 +2033,13 @@ function taperSection(p, e, w, mirror, natural) {
 
 // The taper's section for a natural main road: its deck carries on the main road's crossfall out to
 // e + w, then the same edge strip, rolled shoulder and bank as the road's own.
-function taperNatural(p, e, w, mirror) {
-  const n = p.natural, cf = n.crossfall, depth = n.depth;
+function taperNatural(p, e, w, mirror, deep, bottom) {
+  const n = p.natural, cf = n.crossfall, depth = deep > n.depth ? deep : n.depth;
+  const floor = Math.min(bottom === undefined ? Infinity : bottom, -depth);
   const yAt = (x) => DECK_Y - x * cf;
   const inner = e - 0.3, out = e + w;
   const sh = shoulderOut(n, out, yAt(out), cf, depth);
-  let outline = [[inner, -depth], [sh[sh.length - 1][0], -depth]];
+  let outline = [[inner, floor], [sh[sh.length - 1][0], floor]];
   let roles = ["grass"];
   for (let i = sh.length - 2; i >= 0; i--) { outline.push([sh[i][0], sh[i][1]]); roles.push(sh[i + 1][2]); }
   outline.push([out, yAt(out)]); roles.push(sh[0][2]);
@@ -1656,6 +2050,22 @@ function taperNatural(p, e, w, mirror) {
     roles = roles.slice(0, -1).reverse().concat(roles.slice(-1));
   }
   return { outline: outline.map(([a, b]) => [Math.round(a * 1000) / 1000, Math.round(b * 1000) / 1000]), roles };
+}
+
+// How far across a taper's bank toe stands at depth `t` (unmirrored: on the right).
+function taperToe(p, e, w, natural, t) {
+  if (!natural) return e + w + p.verge + Math.max(t, p.depth) * p.slope;
+  const n = p.natural, out = e + w;
+  const sh = shoulderOut(n, out, DECK_Y - out * n.crossfall, n.crossfall, Math.max(t, n.depth));
+  return sh[sh.length - 1][0];
+}
+
+// A widening lane's sections (a slip's taper, a turn lane) at its `points`, each `widths[i]` wide, the bank
+// reaching the ground: the points' sections are replaced. One bottom for them all, the lowest.
+function reachTaper(ground, points, p, e, widths, mirror, natural) {
+  const frames = pointFrames(points), sign = mirror ? -1 : 1;
+  const { deep, low } = fitBanks(ground, frames, [(i, t) => sign * taperToe(p, e, widths[i], natural, t)], natural ? p.natural.depth : p.depth, false);
+  points.forEach((q, i) => { q.section = taperSection(p, e, widths[i], mirror, natural, deep[i][0], low).outline; });
 }
 
 // A taper's cutting: under the taper's top surface by CUT_BELOW from inside the main road's deck out to
@@ -1710,13 +2120,15 @@ function buildSlip(slip, object) {
     ? (kind === "off-ramp" ? [[from, THIN], [from + t, width], [to, width]] : [[from, width], [from + par, width], [to, THIN]])
     : (kind === "off-ramp" ? [[from, width], [to - t, width], [to, THIN]] : [[from, THIN], [to - par, width], [to, width]]);
   const mirror = side === "left";
+  // Over a Height Map the taper's bank reaches the ground, with a section at least every REACH_EVERY metres.
+  const reach = groundOf(object);
   // The taper's curve: the main road's curve cut at each station, so every station is a curve point
   // carrying its own section.
   const points = [];
   for (let k = 0; k + 1 < stations.length; k++) {
     const [d0, w0] = stations[k], [d1] = stations[k + 1];
     if (d1 - d0 < 0.01) continue;
-    const pts = piece(m, d0, d1);
+    const pts = reach ? finer(piece(m, d0, d1), REACH_EVERY) : piece(m, d0, d1);
     if (points.length) { points[points.length - 1].handle_out = pts[0].handle_out; pts.shift(); }
     else { pts[0].section = taperSection(tp, e, w0, mirror, nat).outline; pts[0]._w = w0; }
     pts[pts.length - 1].section = taperSection(tp, e, stations[k + 1][1], mirror, nat).outline;
@@ -1731,6 +2143,7 @@ function buildSlip(slip, object) {
     }
     for (const q of pts) points.push(q);
   }
+  if (reach) reachTaper(reach, points, tp, e, points.map((q) => q._w), mirror, nat);
   const { outline, roles } = taperSection(tp, e, width, mirror, nat);
   const faces = {};
   roles.forEach((role, i) => {
@@ -1937,6 +2350,7 @@ pw.defineComponent("approach", {
   length: pw.float(40, { unit: "m", range: [5, 200], doc: "How long the full-width turn lane runs before the mouth." }),
   taper: pw.float(20, { unit: "m", range: [5, 200], doc: "How long it takes to widen to full width." }),
   ground: pw.object({ doc: "The ground's group, as the roads' ground." }),
+  terrain: pw.object({ doc: "The ground's own shape (its Height Map), as the road's terrain: the turn lanes' banks reach it." }),
 }, {
   build(approach, object) {
     return buildApproach(approach, object);
@@ -1975,6 +2389,9 @@ function buildApproach(approach, object) {
   const pocket = turn === "left" || turn === "both";
   if (turn === "right" || turn === "both") sides.push(dir === "in" ? "right" : "left");
   const ground = object.refs && object.refs.ground ? object.refs.ground.id : null;
+  // Over a Height Map the lanes' banks reach the ground, with a section at least every REACH_EVERY metres.
+  const reach = groundOf(object);
+  const pieceOf = (d0, d1) => (reach ? finer(piece(m, d0, d1), REACH_EVERY) : piece(m, d0, d1));
   const blend = road.components.road && road.components.road.blend != null ? road.components.road.blend : 1.5;
   // The line across the turn lane and its arrows (materials/road_deck.material.wgsl, role 4), in the
   // road's u from the lane's start: traffic drives along +u on an "in" arm, -u on an "out" arm.
@@ -2002,17 +2419,21 @@ function buildApproach(approach, object) {
     for (let k = 0; k + 1 < stations.length; k++) {
       const [d0, w0] = stations[k], [d1, w1] = stations[k + 1];
       if (d1 - d0 < 0.01) continue;
-      const pts = piece(m, d0, d1);
+      const pts = pieceOf(d0, d1);
       if (points.length) { points[points.length - 1].handle_out = pts[0].handle_out; pts.shift(); }
-      else pts[0].section = taperSection(p, e + shift, w0, mirror, nat).outline;
-      pts[pts.length - 1].section = taperSection(p, e + shift, w1, mirror, nat).outline;
+      else pts[0]._w = w0;
+      pts[pts.length - 1]._w = w1;
       for (let i = 0; i + 1 < pts.length; i++) {
-        if (pts[i].section) continue;
+        if (pts[i]._w !== undefined) continue;
         const f = (nearestAlong(m, pts[i].position, d0, d1) - d0) / (d1 - d0);
-        pts[i].section = taperSection(p, e + shift, w0 + (w1 - w0) * f, mirror, nat).outline;
+        pts[i]._w = w0 + (w1 - w0) * f;
       }
       for (const q of pts) points.push(q);
     }
+    const widths = points.map((q) => q._w);
+    for (const q of points) delete q._w;
+    if (reach) reachTaper(reach, points, p, e + shift, widths, mirror, nat);
+    else points.forEach((q, i) => { q.section = taperSection(p, e + shift, widths[i], mirror, nat).outline; });
     const { outline, roles } = taperSection(p, e + shift, w, mirror, nat);
     const faces = {};
     roles.forEach((role, i) => {
@@ -2037,28 +2458,44 @@ function buildApproach(approach, object) {
       ? [[dm - len - tap, 0, false], [dm - len, half, false], [dm - EASE, half, false], [dm + OVERLAP, half, true]]
       : [[dm - OVERLAP, half, true], [dm + EASE, half, false], [dm + len, half, false], [dm + len + tap, 0, false]];
     for (const q of st) q[0] = Math.max(0, Math.min(m.total, q[0]));
-    const secOf = (ex, level) => {
-      const wide = Object.assign({}, p, { deck: p.deck + ex });
-      const sec = nat ? naturalSection(wide, level) : section(wide, false);
+    // The road `wide` (the profile widened), a centimetre up; with `fit` (over a Height Map) its banks fitted.
+    const wideOf = (ex) => Object.assign({}, p, { deck: p.deck + ex });
+    const secOf = (wide, level, fit) => {
+      const sec = fit ? roadSection(wide, nat, level, fit) : nat ? naturalSection(wide, level) : section(wide, false);
       return { outline: sec.outline.map(([a, b]) => [a, Math.round((b + 0.01) * 1000) / 1000]), faces: sec.faces };
     };
     const points = [];
     for (let k = 0; k + 1 < st.length; k++) {
       const [d0, x0, l0] = st[k], [d1, x1, l1] = st[k + 1];
       if (d1 - d0 < 0.01) continue;
-      const pts = piece(m, d0, d1);
+      const pts = pieceOf(d0, d1);
       if (points.length) { points[points.length - 1].handle_out = pts[0].handle_out; pts.shift(); }
-      else pts[0].section = secOf(x0, l0 && EASE_LOFT).outline;
-      pts[pts.length - 1].section = secOf(x1, l1 && EASE_LOFT).outline;
+      else { pts[0]._ex = x0; pts[0]._lvl = l0 && EASE_LOFT; }
+      pts[pts.length - 1]._ex = x1;
+      pts[pts.length - 1]._lvl = l1 && EASE_LOFT;
       for (let i = 0; i + 1 < pts.length; i++) {
-        if (pts[i].section) continue;
+        if (pts[i]._ex !== undefined) continue;
         const f = (nearestAlong(m, pts[i].position, d0, d1) - d0) / (d1 - d0);
-        pts[i].section = secOf(x0 + (x1 - x0) * f, false).outline;
+        pts[i]._ex = x0 + (x1 - x0) * f;
+        pts[i]._lvl = false;
       }
       for (const q of pts) points.push(q);
     }
+    // One widened profile per point, so roadToe's kept shoulder ends serve every question about it.
+    const wides = points.map((q) => wideOf(q._ex)), lvls = points.map((q) => nat && q._lvl);
+    for (const q of points) { delete q._ex; delete q._lvl; }
+    // Over a Height Map its banks reach the ground as the road's do, at every point, and its shared outline
+    // and faces are of the fitted shape, as its points' sections are.
+    const shared = reach ? { left: 0, right: 0, bottom: Infinity } : undefined;
+    if (reach) {
+      const toe = (i, t) => roadToe(wides[i], nat, lvls[i], t);
+      const { deep, low } = fitBanks(reach, pointFrames(points), [(i, t) => -toe(i, t), toe], nat ? p.natural.depth : p.depth, false);
+      points.forEach((q, i) => { q.section = secOf(wides[i], lvls[i], { left: deep[i][0], right: deep[i][1], bottom: low }).outline; });
+    } else points.forEach((q, i) => { q.section = secOf(wides[i], lvls[i]).outline; });
     if (points.length >= 2) {
-      const { outline, faces } = secOf(half, false);
+      const { outline: own, faces } = secOf(wideOf(half), false, shared);
+      // With a fit, its shared outline is its first point's (every point carries one of the fitted shape).
+      const outline = reach ? points[0].section : own;
       delete faces.start; delete faces.end;           // its ends sit on the road and in the pad: tarmac
       const shape = { shape: "Sweep", outline, follow: "Upright", rings: "Square", interval: 1, faces, blend };
       if (ground) shape[JOINS] = ground;

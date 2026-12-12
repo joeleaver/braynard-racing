@@ -1389,7 +1389,7 @@ pw.defineComponent("junction", {
   depth: pw.float(0.6, { unit: "m", range: [0.05, 5], doc: "How deep the pad goes below the deck." }),
   blend: pw.float(0, { unit: "m", range: [0, 10], doc: "How far the pad and its verge melt into the ground they join. 0 keeps the pad's edge crisp against its verge, a 6 cm step as along the roads; 3 frays it into the grass." }),
   terrain: pw.object({ doc: "The ground's own shape (its Height Map). The pad clears the ground above it, as the roads do." }),
-  verge_blend: pw.float(1.5, { unit: "m", range: [0, 10], doc: "How far the verge ring melts into the ground below it, as the roads' banks do." }),
+  verge_blend: pw.float(1.5, { unit: "m", range: [0, 10], doc: "How far the verge ring melts into the ground below it, as the roads' banks do. (Natural roads have corner shoulders instead, which melt in as their roads do.)" }),
   ground: pw.object({ doc: "The object whose world shapes the pad is built among (the ground's group), as the roads' ground." }),
 }, {
   build(junction, object) {
@@ -1467,7 +1467,8 @@ function cross2(p, u, q, w) {
 }
 
 // The arms: every place a named road crosses the mouth circle. Each has its mouth's middle, its heading
-// out of the junction, its half-width to the deck's edge and its verge, all in the junction's space.
+// out of the junction, its half-width to the deck's edge, its verge, its grade going out and its road's
+// blend, all in the junction's space.
 function armsOf(junction, object) {
   const mouth = mouthOf(junction);
   const arms = [];
@@ -1483,11 +1484,15 @@ function armsOf(junction, object) {
       for (const [d, out] of [[enter, false], [leave, true]]) {
         if ((d <= 0.01 && !out) || (d >= path.length - 0.01 && out)) continue;
         const f = path.at(d);
-        const u = flat(out ? f.along : scaled(f.along, -1));
+        const way = out ? f.along : scaled(f.along, -1);
+        const u = flat(way), run = Math.hypot(way[0], way[2]);
         arms.push({
           natural: isNatural(ref.components.road),
           road: ref.name, id: ref.id, profile: profileName(ref.components.road ? ref.components.road.profile : "two-lane"), at: d, dir: out ? "out" : "in", u,
           p: f.position, half: prof.deck + prof.kerb, verge: prof.verge,
+          // How it rises going out (its grade), and how far it melts into the ground.
+          grade: run > 1e-6 ? way[1] / run : 0,
+          blend: ref.components.road && ref.components.road.blend != null ? ref.components.road.blend : 1.5,
           angle: Math.atan2(f.position[2], f.position[0]),
         });
       }
@@ -1648,6 +1653,126 @@ function onPlane(ring, top, b, c, depth) {
   };
 }
 
+// The junction's top: a fan of flat sectors round its middle, so it meets every arm's level end exactly
+// (one plane through all the mouths can't: on a slope it stood centimetres proud of one road's end and
+// sank under another's, a lip and a kink across the way in). Spokes run from the middle (on the plane that
+// best fits the mouths) to each mouth's two deck edges, at that road's own deck height; a corner wider than
+// a right angle gets spokes between, their heights off the fitted plane eased from one mouth's to the
+// next's. Each sector between two spokes is flat. Past a mouth's line the top is the road's own: its deck
+// height there, rising at its grade. Answers the height at a point of the junction's space (H) and the
+// pieces a flat outline round the middle splits into, each on its own sector's plane (pieces), `drop`
+// below the top.
+const FAN_OVER = 0.03;          // how far each piece runs on into its neighbours, so they always meet
+const FAN_DROOP = 0.04;         // how much steeper a pad's piece past a mouth falls away, under the road
+function fanOf(arms, plane) {
+  const y0 = plane.a + DECK_Y;
+  const fit = (q) => y0 + plane.b * q[0] + plane.c * q[2];
+  const angle = (q) => Math.atan2(q[2], q[0]);
+  const turn = (a) => { while (a <= -Math.PI) a += 2 * Math.PI; while (a > Math.PI) a -= 2 * Math.PI; return a; };
+  // The mouths' spokes, going round (the arms come sorted by angle; a mouth's back edge comes before its
+  // front, which is to the left of its heading).
+  const mouths = arms.map((arm) => {
+    const left = [-arm.u[2], 0, arm.u[0]];
+    const h = arm.p[1] + DECK_Y;
+    return [{ q: add(arm.p, scaled(left, -(arm.half + (arm.wBack || 0)))), h }, { q: add(arm.p, scaled(left, arm.half + (arm.wFront || 0))), h }];
+  });
+  // Two mouths that overlap going round share one spoke, halfway between.
+  const n = arms.length;
+  for (let i = 0; i < n; i++) {
+    const f = mouths[i][1], b = mouths[(i + 1) % n][0];
+    if (turn(angle(b.q) - angle(f.q)) < 0.01) {
+      const mid = { q: scaled(add(f.q, b.q), 0.5), h: (f.h + b.h) / 2 };
+      mouths[i][1] = mouths[(i + 1) % n][0] = mid;
+    }
+  }
+  const spokes = [];
+  for (let i = 0; i < n; i++) {
+    const [b, f] = mouths[i], next = mouths[(i + 1) % n][0];
+    spokes.push(Object.assign({ arm: i }, b), f);
+    const gap = turn(angle(next.q) - angle(f.q)), span = gap > 0 ? gap : gap + 2 * Math.PI;
+    const steps = Math.ceil(span / (Math.PI / 2) - 1e-6);
+    if (steps < 2 || next === f) continue;
+    const rf = Math.hypot(f.q[0], f.q[2]), rb = Math.hypot(next.q[0], next.q[2]);
+    const df = f.h - fit(f.q), db = next.h - fit(next.q);
+    for (let k = 1; k < steps; k++) {
+      const t = k / steps, a = angle(f.q) + span * t, r = rf + (rb - rf) * t;
+      const q = [Math.cos(a) * r, 0, Math.sin(a) * r];
+      spokes.push({ q, h: fit(q) + df + (db - df) * t });
+    }
+  }
+  // The sectors: each spoke and the next, the plane through them and the middle.
+  const sectors = spokes.map((s, k) => {
+    const e = spokes[(k + 1) % spokes.length];
+    const det = s.q[0] * e.q[2] - e.q[0] * s.q[2];
+    const ds = s.h - y0, de = e.h - y0;
+    const b = Math.abs(det) > 1e-6 ? (ds * e.q[2] - de * s.q[2]) / det : plane.b;
+    const c = Math.abs(det) > 1e-6 ? (s.q[0] * de - e.q[0] * ds) / det : plane.c;
+    // A mouth's sector: the one from its back edge to its front.
+    const arm = s.arm !== undefined && mouths[s.arm][1] === e ? arms[s.arm] : null;
+    // Past its line a mouth's top is its own road's deck, even where its edge spoke is shared with an
+    // overlapping neighbour's (at the two decks' mean).
+    return { from: s.q, to: e.q, b, c, arm, h: arm ? arm.p[1] + DECK_Y : s.h };
+  }).filter((sec) => Math.hypot(sec.to[0] - sec.from[0], sec.to[2] - sec.from[2]) > 1e-6);
+  const unit = (q) => { const l = Math.hypot(q[0], q[2]) || 1; return [q[0] / l, 0, q[2] / l]; };
+  // Half-planes, as [nx, nz, d]: a point q is in when nx·x + nz·z + d ≥ 0.
+  const ccwOf = (d, over) => { const u = unit(d); return [-u[2], u[0], over]; };      // to the left of a spoke
+  const cwOf = (d, over) => { const u = unit(d); return [u[2], -u[0], over]; };       // to its right
+  const inside = (hp, q) => hp[0] * q[0] + hp[1] * q[2] + hp[2] >= 0;
+  const within = (sec, q) => inside(ccwOf(sec.from, 0), q) && inside(cwOf(sec.to, 0), q);
+  // Past a mouth's line: how far, along its arm.
+  const past = (arm, q) => dotXZ(sub(q, arm.p), arm.u);
+  const H = (q) => {
+    if (Math.hypot(q[0], q[2]) < 1e-6) return y0;
+    const sec = sectors.find((s) => within(s, q)) || sectors[0];
+    if (sec.arm && past(sec.arm, q) > 0) return sec.h + sec.arm.grade * past(sec.arm, q);
+    return y0 + sec.b * q[0] + sec.c * q[2];
+  };
+  // A polygon clipped to a half-plane (Sutherland-Hodgman; the outlines are star-shaped about the middle,
+  // so a sector's share of one is one piece).
+  const clip = (ring, hp) => {
+    const out = [], f = (q) => hp[0] * q[0] + hp[1] * q[2] + hp[2];
+    ring.forEach((p, i) => {
+      const q = ring[(i + 1) % ring.length], fp = f(p), fq = f(q);
+      if (fp >= 0) out.push(p);
+      if ((fp >= 0) !== (fq >= 0)) out.push(add(p, scaled(sub(q, p), fp / (fp - fq))));
+    });
+    return out;
+  };
+  const area = (ring) => {
+    let a = 0;
+    ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; a += p[0] * q[2] - q[0] * p[2]; });
+    return Math.abs(a) / 2;
+  };
+  // The pieces of a flat outline round the middle: each sector's share, on its plane, `drop` below the top.
+  // A mouth's share past its line (the pad's reach in under the road) lies on the road's grade, falling
+  // FAN_DROOP more per metre so it stays under the road's own deck.
+  const pieces = (ring, drop) => {
+    const out = [];
+    for (const sec of sectors) {
+      const part = clip(clip(ring, ccwOf(sec.from, FAN_OVER)), cwOf(sec.to, FAN_OVER));
+      if (!sec.arm) {
+        // A corner's share stops at the mouth lines of the arms either side: past them, beside the road's
+        // deck, the road's own bank and the corner's shoulder take over, and a sliver of flat top left
+        // standing over the falling bank would be rounded into a mound by the ground's blend.
+        let cut = part;
+        mouths.forEach(([b, f], i) => {
+          if (sec.from !== f.q && sec.to !== b.q) return;
+          const u = arms[i].u;
+          cut = clip(cut, [-u[0], -u[2], dotXZ(arms[i].p, u) + FAN_OVER]);
+        });
+        out.push({ ring: cut, top: y0 - drop, b: sec.b, c: sec.c });
+        continue;
+      }
+      const u = sec.arm.u, p = sec.arm.p, s0 = dotXZ(p, u);
+      out.push({ ring: clip(part, [-u[0], -u[2], s0 + FAN_OVER]), top: y0 - drop, b: sec.b, c: sec.c });
+      const g = sec.arm.grade - FAN_DROOP;
+      out.push({ ring: clip(part, [u[0], u[2], FAN_OVER - s0]), top: sec.h - drop - g * s0, b: g * u[0], c: g * u[2] });
+    }
+    return out.filter((pc) => pc.ring.length >= 3 && area(pc.ring) > 0.01);
+  };
+  return { y0, H, pieces };
+}
+
 // Each arm's rule and signal group, from the junction's control and its priority roads.
 const CONTROLS = ["priority", "stop", "all-way stop", "lights", "roundabout"];
 const controlOf = (junction) => (typeof junction.control === "number" ? CONTROLS[junction.control] : junction.control) || "priority";
@@ -1789,36 +1914,80 @@ function islandChild(name, outline2d, top, plane, ground) {
   return { name, position: isl.position, rotation: isl.rotation, scale: [1, ISLAND_DEPTH, 1], components: { world_shape: shape, material: { asset: GRASS } } };
 }
 
-// A Sweep of a natural shoulder along a junction corner's run: the run's points at the pad's height,
-// the section starting half a metre in on the pad and rolling down outward (to the right going round).
-// A tight corner gets a shallower bank, so the shoulder never folds over its own arc's centre. Over a
-// Height Map (`ground`) every point carries its own section, its bank reaching the ground there.
-function shoulderSweep(p, corner, heightAt, ground) {
-  const pts = [];
-  for (const q of corner.points) {
-    if (pts.length && Math.hypot(q[0] - pts[pts.length - 1][0], q[2] - pts[pts.length - 1][2]) < 0.2) continue;
-    pts.push([q[0], heightAt(q), q[2]]);
-  }
-  if (pts.length < 2) return null;
-  const n = p.natural;
-  // How far out the shoulder may reach: on a corner's arc, less than the arc's radius, or it folds over
-  // the arc's centre into a fin. Shallower banks first; if even the shallowest is too wide, the part
-  // beyond the rolled shoulder is squeezed in. A bank deeper than the profile's (reaching the ground) is
-  // squeezed the same way.
+// A junction corner's run for its shoulder: each of the corner's points with the natural profile there,
+// eased from the arm it leaves (`na`) to the arm it reaches (`nb`) by distance along, and the room its
+// shoulder has: whole at the two mouths, where it meets the roads' own, and along the arc less than the
+// arc's radius, or it folds over the arc's centre into a fin. The whole shoulder narrows to the arc's
+// room on the straight run in from each mouth, at a point added before the arc begins; where there is no
+// straight run to do it on, the mouth's end is narrowed too. `split` (a corner meeting in a point) is
+// carried over to the run's own numbering as run.split.
+const EASED = ["edge", "shoulder", "drop", "bank", "depth"];
+const SHOULDER_EASE = 2;        // at most this far before the arc, the shoulder is narrowed to fit it
+function runOf(corner, na, nb) {
+  const src = corner.points, last = src.length - 1;
   const room = isFinite(corner.radius) ? 0.8 * corner.radius : Infinity;
-  const squeezed = (depth) => {
-    const out = shoulderOut(n, 0, 0, 0, depth);
+  const arc = isFinite(room) && src.length >= 4;
+  // Each point, and whether it may keep the whole shoulder (a mouth's end, before the run narrows).
+  const pts = [];
+  let split;
+  src.forEach((q, i) => {
+    if (corner.split === i) split = pts.length;
+    const towards = i === 0 ? src[1] : i === last ? src[last - 1] : null;
+    if (!towards || !arc) { pts.push({ q, whole: !arc || towards !== null }); return; }
+    const gap = Math.hypot(towards[0] - q[0], towards[2] - q[2]);
+    const back = Math.min(SHOULDER_EASE, 0.6 * gap);
+    const at = add(towards, scaled(sub(q, towards), back / Math.max(gap, 1e-6)));
+    const roomy = gap - back > 0.3;
+    if (i === last && roomy) pts.push({ q: at, whole: false });
+    pts.push({ q, whole: roomy });
+    if (i === 0 && roomy) pts.push({ q: at, whole: false });
+  });
+  const steps = pts.map((pt, i) => (i ? Math.hypot(pt.q[0] - pts[i - 1].q[0], pt.q[2] - pts[i - 1].q[2]) : 0));
+  const total = steps.reduce((a, b) => a + b, 0) || 1;
+  let d = 0;
+  const run = pts.map((pt, i) => {
+    d += steps[i];
+    const t = d / total, n = {};
+    for (const key of EASED) n[key] = na[key] + (nb[key] - na[key]) * t;
+    return { q: pt.q, n, room: pt.whole ? Infinity : room };
+  });
+  run.split = split;
+  return run;
+}
+
+// A Sweep of a natural shoulder along a junction corner's run (runOf): the run's points at the top's
+// height, each with its own section, starting half a metre in on the pad and rolling down outward (to the
+// right going round). Where the room is short the bank is shallower, and if even the shallowest is too
+// wide the part beyond the rolled shoulder is squeezed in. Over a Height Map (`ground`) every bank reaches
+// the ground.
+function shoulderSweep(run, heightAt, ground) {
+  const pts = [];
+  run.forEach((r, i) => {
+    const pt = { p: [r.q[0], heightAt(r.q), r.q[2]], n: r.n, room: r.room };
+    const prev = pts[pts.length - 1];
+    if (prev && Math.hypot(r.q[0] - prev.p[0], r.q[2] - prev.p[2]) < 0.2) {
+      // Too close to the last: the run's end (a mouth) wins over the point before it.
+      if (i === run.length - 1 && pts.length > 1) pts[pts.length - 1] = pt;
+      return;
+    }
+    pts.push(pt);
+  });
+  if (pts.length < 2) return null;
+  const squeezed = (pt, depth) => {
+    const out = shoulderOut(pt.n, 0, 0, 0, depth);
     const foot = out[out.length - 1][0];
-    if (foot <= room) return out;
+    if (foot <= pt.room) return out;
     const keep = out[4][0];                                  // the end of the rolled shoulder
-    const k = Math.max(0.05, (room - keep) / Math.max(0.01, foot - keep));
-    return out.map(([a, b, r], i) => [i > 4 ? keep + (a - keep) * k : Math.min(a, room), b, r]);
+    const k = Math.max(0.05, (pt.room - keep) / Math.max(0.01, foot - keep));
+    return out.map(([a, b, r], i) => [i > 4 ? keep + (a - keep) * k : Math.min(a, pt.room), b, r]);
   };
-  let depth = n.depth;
-  while (shoulderOut(n, 0, 0, 0, depth).at(-1)[0] > room && depth > 0.3) depth = Math.max(0.3, depth - 0.1);
-  // The outline at a bank `d` deep over a bottom no higher than `bottom`, and each band's role.
-  const outlineOf = (d, bottom) => {
-    const out = squeezed(d), floor = Math.min(bottom, -d);
+  for (const pt of pts) {
+    pt.depth = pt.n.depth;
+    while (shoulderOut(pt.n, 0, 0, 0, pt.depth).at(-1)[0] > pt.room && pt.depth > 0.3) pt.depth = Math.max(0.3, pt.depth - 0.1);
+  }
+  // The outline at a point, its bank `d` deep over a bottom no higher than `bottom`, and each band's role.
+  const outlineOf = (pt, d, bottom) => {
+    const out = squeezed(pt, d), floor = Math.min(bottom, -d);
     const outline = [[-0.5, floor], [out[out.length - 1][0], floor]];
     const roles = ["grass"];
     for (let i = out.length - 2; i >= 0; i--) { outline.push([out[i][0], out[i][1]]); roles.push(out[i + 1][2]); }
@@ -1833,41 +2002,91 @@ function shoulderSweep(p, corner, heightAt, ground) {
       roles: roles.slice(0, -1).reverse().concat(roles.slice(-1)),
     };
   };
-  const { outline, roles } = outlineOf(depth, -depth);
   // The end faces stay the pad's tarmac: they stand at the mouths, where a grass face showed as a thin
   // green line across the road wherever it rose a hair above the deck.
   const faces = {};
-  roles.forEach((role, i) => {
+  outlineOf(pts[0], pts[0].depth, -pts[0].depth).roles.forEach((role, i) => {
     if (role === "grass") faces["band " + (i + 1)] = GRASS;
   });
-  // Smooth handles through the run (Catmull-Rom's heading), so the arcs stay round. Each handle is a third
-  // of its own side's step: the corner's points stand unevenly (a long run in from the mouth, then the arc's
-  // short steps), and a handle sized by both steps overshot the short one, kinking the curve into a fold.
-  const points = pts.map((q, i) => {
-    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-    const way = sub(b, a), wl = len(way) || 1;
-    const hin = scaled(way, -len(sub(q, a)) / 3 / wl), hout = scaled(way, len(sub(b, q)) / 3 / wl);
-    return { position: r3(q), handle_in: rh(hin), handle_out: rh(hout) };
+  // Handles that keep the run's arcs true circles and its straights straight. A corner's points stand on
+  // straight runs and circular arcs, so each point's heading is that of the circle (or line) through it and
+  // two neighbours that it lies on: a line where there is one, else the most evenly spaced three, which lie on
+  // one arc. Catmull-Rom's heading turned the curve early where a straight met its arc, bending it tighter
+  // than the arc, and a shoulder sized for the arc folded there. Each step's handles are a circular arc's
+  // between its two headings.
+  const flat2 = (a, b) => [b[0] - a[0], b[2] - a[2]];
+  const heading = (i) => {
+    const near = [[i - 1, i, i + 1], [i, i + 1, i + 2], [i - 2, i - 1, i]].filter((t) => t[0] >= 0 && t[2] < pts.length);
+    let best = null, even = Infinity;
+    for (const t of near) {
+      const [a, b, c] = t.map((k) => pts[k].p);
+      const u = flat2(a, b), v = flat2(b, c), lu = Math.hypot(...u), lv = Math.hypot(...v);
+      const turn = (u[0] * v[1] - u[1] * v[0]) / (lu * lv);
+      if (Math.abs(turn) < 1e-3) { const w = flat2(a, c), lw = Math.hypot(...w); return [w[0] / lw, w[1] / lw]; }
+      const spread = Math.max(lu, lv) / Math.min(lu, lv);
+      if (spread < even) { even = spread; best = [a, b, c]; }
+    }
+    if (!best) { const w = flat2(pts[Math.max(0, i - 1)].p, pts[Math.min(pts.length - 1, i + 1)].p), lw = Math.hypot(...w) || 1; return [w[0] / lw, w[1] / lw]; }
+    // The circle through the three: its centre, and the heading at this point square to its radius, going
+    // the run's way.
+    const [a, b, c] = best;
+    const ax = a[0], az = a[2], bx = b[0], bz = b[2], cx = c[0], cz = c[2];
+    const d = 2 * (ax * (bz - cz) + bx * (cz - az) + cx * (az - bz));
+    const ux = ((ax * ax + az * az) * (bz - cz) + (bx * bx + bz * bz) * (cz - az) + (cx * cx + cz * cz) * (az - bz)) / d;
+    const uz = ((ax * ax + az * az) * (cx - bx) + (bx * bx + bz * bz) * (ax - cx) + (cx * cx + cz * cz) * (bx - ax)) / d;
+    const q = pts[i].p, r = [q[0] - ux, q[2] - uz], lr = Math.hypot(...r);
+    let h = [-r[1] / lr, r[0] / lr];
+    const way = flat2(a, c);
+    if (h[0] * way[0] + h[1] * way[1] < 0) h = [-h[0], -h[1]];
+    return h;
+  };
+  const heads = pts.map((_, i) => heading(i));
+  // Each point's grade: its two steps' grades, evened, so both its handles share one slope and the run has
+  // no kink up or down where the top's sectors meet.
+  const stepGrade = (i) => { const a = pts[i].p, b = pts[i + 1].p; return (b[1] - a[1]) / (Math.hypot(b[0] - a[0], b[2] - a[2]) || 1); };
+  const grades = pts.map((_, i) => {
+    const g = [i > 0 ? stepGrade(i - 1) : null, i + 1 < pts.length ? stepGrade(i) : null].filter((x) => x !== null);
+    return g.reduce((a, b) => a + b, 0) / g.length;
+  });
+  const points = pts.map(({ p: q }, i) => {
+    const handle = (j, sign) => {
+      // The step between this point and point j: a circular arc's handle along this point's heading, at its
+    // grade.
+      if (j < 0 || j >= pts.length) return [0, 0, 0];
+      const o = pts[j].p, chord = Math.hypot(o[0] - q[0], o[2] - q[2]);
+      const ha = heads[i], hb = heads[j];
+      const phi = Math.acos(Math.max(-1, Math.min(1, ha[0] * hb[0] + ha[1] * hb[1])));
+      const k = phi > 1e-6 ? (2 / 3) * Math.tan(phi / 4) / Math.sin(phi / 2) : 1 / 3;
+      const l = chord * k;
+      return [ha[0] * l * sign, grades[i] * l * sign, ha[1] * l * sign];
+    };
+    return { position: r3(q), handle_in: rh(handle(i - 1, -1)), handle_out: rh(handle(i + 1, 1)) };
   });
   if (ground) {
     // The shoulder is on the run's left: its toe stands at minus the squeezed foot.
-    const { deep, low } = fitBanks(ground, pointFrames(points), [(i, t) => -squeezed(t).at(-1)[0]], depth, false);
-    points.forEach((q, i) => { q.section = outlineOf(deep[i][0], low).outline; });
-  }
+    const least = Math.min(...pts.map((pt) => pt.depth));
+    const { deep, low } = fitBanks(ground, pointFrames(points), [(i, t) => -squeezed(pts[i], t).at(-1)[0]], least, false, { atLeast: (i) => pts[i].depth });
+    points.forEach((q, i) => { q.section = outlineOf(pts[i], deep[i][0], low).outline; });
+  } else points.forEach((q, i) => { q.section = outlineOf(pts[i], pts[i].depth, -pts[i].depth).outline; });
   return {
-    shape: { shape: "Sweep", outline: points[0].section || outline, follow: "Upright", rings: "Square", interval: 1, faces },
+    shape: { shape: "Sweep", outline: points[0].section, follow: "Upright", rings: "Square", interval: 1, faces },
     curve: { closed: false, points },
   };
 }
 
 // The junction's children: the pad (tarmac on top, grass walls) out to each arm's mouth with a rounded
 // corner between every two neighbouring arms, a verge ring round it a step lower, and its road_node.
-// The pad lies on the plane that best fits the mouths, so a junction on a slope meets its arms.
+// The pad's top is a fan of flat sectors (fanOf) meeting every arm's own deck at its mouth, so a junction on
+// a slope meets its arms with no lip.
 function buildJunction(junction, object) {
   const arms = armsOf(junction, object);
   if (arms.length === 0) return [];
   const plane = planeOf(arms);
   const y = plane.a + DECK_Y;
+  // The top's height anywhere (fanOf): the sectors meeting every arm's own deck at its mouth. A dead end (one
+  // arm) has no sectors to fan: its top is the plane through its mouth.
+  const fan = arms.length >= 2 ? fanOf(arms, plane) : null;
+  const H = fan ? fan.H : (q) => y + plane.b * q[0] + plane.c * q[2];
   const ground = object.refs && object.refs.ground ? object.refs.ground.id : null;
   const verge = arms.reduce((v, arm) => Math.max(v, arm.verge), 0);
   // Junction objects share names; their roads don't share ids.
@@ -1891,7 +2110,7 @@ function buildJunction(junction, object) {
   arms.forEach((arm, i) => {
     const left = [-arm.u[2], 0, arm.u[0]];
     const mid = add(arm.p, scaled(arm.u, STOP_OUT));
-    const sy = y + plane.b * mid[0] + plane.c * mid[2];
+    const sy = H(mid);
     // Braynard drives on the right (Joe, 2026-11-22): traffic comes in against u, on its own right, which is
     // -left. `l` is the stop line's incoming edge, `r` its other end.
     const l = add(mid, scaled(left, -arm.half)), r = add(mid, scaled(left, arm.half));
@@ -1923,7 +2142,7 @@ function buildJunction(junction, object) {
       const left = [-arm.u[2], 0, arm.u[0]];
       const across = Math.hypot(arm.p[0], arm.p[2]) + 2.0;
       const base = add(scaled(arm.u, -across), scaled(left, -(arm.half + 1.5)));
-      const by = y + plane.b * base[0] + plane.c * base[2];
+      const by = H(base);
       const rd = (v) => Math.round(v * 1000) / 1000;
       const yaw = Math.round(-Math.atan2(arm.u[2], arm.u[0]) * 1800 / Math.PI) / 10;
       const g = rules[i].group, nm = "arm " + (i + 1) + " lights";
@@ -1946,32 +2165,45 @@ function buildJunction(junction, object) {
   }
   if (arms.length < 2) return children;
   // Over a Height Map the pad (and a verge ring) runs down until its bottom is REACH_BURY under the ground
-  // all round its edge and at its middle, so the ground meets its walls, never its underside. It is laid on
-  // the junction's plane (onPlane), `depth` thick square to it: under a point of its top its bottom stands
-  // depth/L lower (L = |(b, 1, c)|) and depth·(b, c)/L across, so the ground is read there, each round where
-  // the last round's depth puts it, until the depth settles (the change shrinks by the plane's slope times
-  // the ground's each round).
+  // all round its edge and at its middle, so the ground meets its walls, never its underside. Each piece is
+  // laid on its own plane y = top + b·x + c·z (onPlane), `depth` thick square to it: under a point of its top
+  // its bottom stands depth/L lower (L = |(b, 1, c)|) and depth·(b, c)/L across, so the ground is read there,
+  // each round where the last round's depth puts it, until the depth settles (the change shrinks by the
+  // plane's slope times the ground's each round).
   const reach = groundOf(object);
-  const depthUnder = (ring, top) => {
+  const depthUnder = (ring, top, b, c) => {
     if (!reach) return junction.depth;
     const at = ring.concat([[0, 0, 0]]);
-    const L = Math.hypot(plane.b, 1, plane.c);
+    const L = Math.hypot(b, 1, c);
     let depth = junction.depth;
     for (let round = 0; round < 4; round++) {
       const s = depth / L;
       let need = junction.depth;
-      reach.at(at.map((q) => [q[0] + plane.b * s, q[2] + plane.c * s])).forEach((g, i) => {
-        if (g) need = Math.max(need, L * (top + plane.b * at[i][0] + plane.c * at[i][2] - g.height + REACH_BURY));
+      reach.at(at.map((q) => [q[0] + b * s, q[2] + c * s])).forEach((g, i) => {
+        if (g) need = Math.max(need, L * (top + b * at[i][0] + c * at[i][2] - g.height + REACH_BURY));
       });
       need = Math.min(need, REACH_MAX);
       const moved = Math.abs(need - depth);
       depth = need;
       // On a level plane the bottom stands straight under the top whatever the depth: the next round would
       // read the same ground and answer the same.
-      if (moved < 0.01 || (plane.b === 0 && plane.c === 0)) break;
+      if (moved < 0.01 || (b === 0 && c === 0)) break;
     }
     return depth;
   };
+  // A flat outline round the middle laid as the top's sectors (fan.pieces), `drop` below it: one Extrude
+  // each, named `name`, `name 2`, …, all grass but their tops, which take `top` (a material and its values
+  // for the piece, from its onPlane; null leaves them grass all over).
+  const laid = (ring, drop, name, blend, top) => (fan ? fan.pieces(ring, drop) : [{ ring, top: y - drop, b: plane.b, c: plane.c }]).map((pc, k) => {
+    const depth = depthUnder(pc.ring, pc.top, pc.b, pc.c);
+    const on = onPlane(pc.ring, pc.top, pc.b, pc.c, depth);
+    const faces = top ? { bottom: GRASS } : {};
+    if (top) for (let w = 1; w <= on.outline.length; w++) faces["wall " + w] = GRASS;
+    const shape = { shape: "Extrude", outline: on.outline, faces, blend };
+    if (ground) shape[JOINS] = ground;
+    const look = top ? top(on) : { material: { asset: GRASS } };
+    return { name: k ? name + " " + (k + 1) : name, position: on.position, rotation: on.rotation, scale: [1, depth, 1], components: Object.assign({ world_shape: shape }, look) };
+  });
   // The pad: tarmac on top only; its walls and bottom are grass, so where a round passes over its edge
   // it reads as a kerbed apron into the verge.
   const round = pick(junction.kind, ["crossroads", "roundabout"]) === "roundabout";
@@ -1979,13 +2211,8 @@ function buildJunction(junction, object) {
   const flareR = junction.flare > 0 ? junction.flare : 10;
   const shapeOf = (widen, reach) => round ? roundaboutOutline(arms, widen, outer, flareR, reach) : outlineOf(arms, widen, junction.radius, reach);
   const padRing = shapeOf(0, OVERLAP);
-  const depth = depthUnder(padRing, y);
-  const pad = onPlane(padRing, y, plane.b, plane.c, depth);
-  const padFaces = { bottom: GRASS };
-  for (let w = 1; w <= pad.outline.length; w++) padFaces["wall " + w] = GRASS;
-  const padShape = { shape: "Extrude", outline: pad.outline, faces: padFaces, blend: junction.blend };
-  if (ground) padShape[JOINS] = ground;
-  children.push({ name: "pad", position: pad.position, rotation: pad.rotation, scale: [1, depth, 1], components: { world_shape: padShape, material: { asset: PLAIN }, material_values: padMarks(arms, rules, pad, round, junction) } });
+  // Each piece draws the junction's markings in its own space (they meet to within a few millimetres).
+  children.push(...laid(padRing, 0, "pad", junction.blend, (on) => ({ material: { asset: PLAIN }, material_values: padMarks(arms, rules, on, round, junction) })));
   // The verge ring: the same outline widened by the verge, a step below the deck, all grass. Inside the
   // pad the pad's deck stands above it; beyond, it meets each road's verge at the same height, and it
   // melts into the ground below by `verge_blend`, as a road's banks do.
@@ -1998,7 +2225,12 @@ function buildJunction(junction, object) {
     }, 0);
     // It reaches CUT_REACH along each arm, well into the arm's own cutting, so no sliver of ground is
     // left standing between the two.
-    const cut = onPlane(shapeOf(reachOut, CUT_REACH), y - CUT_BELOW + CUT_H, plane.b, plane.c, CUT_H);
+    // On the fitted plane, CUT_BELOW under the top, or further where a sector of the top sinks below it.
+    const cutRing = shapeOf(reachOut, CUT_REACH);
+    // Only the pad's own outline counts: further out along an arm the top is that road's, whose own cutting
+    // takes over, and a steep arm read there would sink the whole cut and leave a pit by its corners.
+    const sinks = Math.max(0, ...padRing.map((q) => y + plane.b * q[0] + plane.c * q[2] - H(q)));
+    const cut = onPlane(cutRing, y - CUT_BELOW - sinks + CUT_H, plane.b, plane.c, CUT_H);
     // Before the pad: where the ground and its Height Map are one object, the cut and the pad come to one
     // place in that group and are built in the document's order (Playweft, "Cutting from outside the
     // group"), and a cut after the pad shaved its top 8 cm off (CUT_BELOW): a step at every roundabout
@@ -2011,28 +2243,25 @@ function buildJunction(junction, object) {
   }
   if (arms.some((arm) => arm.natural)) {
     // Natural shoulders: along each corner, from one arm's mouth round to the next, a Sweep of the
-    // same rolled shoulder the arms have, starting at the pad's edge, so pad and road edges are one.
+    // same rolled shoulder the arms have, starting at the pad's edge, so pad and road edges are one. It
+    // starts as the one arm's shoulder and ends as the next's, so it meets each road's own at its mouth
+    // (a corner between a back lane and a two-lane road is narrower at one end than the other), and it
+    // melts into the ground as those roads do: the smaller of their two blends.
     padRing.corners.forEach((corner, i) => {
-      const prof = profileOf(arms[corner.from].profile);
+      const a = arms[corner.from], b = arms[(corner.from + 1) % arms.length];
+      const run = runOf(corner, profileOf(a.profile).natural, profileOf(b.profile).natural);
       // A corner that meets in a point (two flares crossing) gets a shoulder each side of the point.
-      const parts = corner.split ? [
-        { from: corner.from, points: corner.points.slice(0, corner.split + 1), radius: corner.radius },
-        { from: corner.from, points: corner.points.slice(corner.split), radius: corner.radius },
-      ] : [corner];
+      const parts = run.split ? [run.slice(0, run.split + 1), run.slice(run.split)] : [run];
       parts.forEach((part, k) => {
-        const sh = shoulderSweep(prof, part, (q) => y + plane.b * q[0] + plane.c * q[2], reach);
+        const sh = shoulderSweep(part, H, reach);
         if (!sh) return;
-        sh.shape.blend = junction.verge_blend;
+        sh.shape.blend = Math.min(a.blend, b.blend);
         if (ground) sh.shape[JOINS] = ground;
         children.push({ name: "shoulder " + (i + 1) + (parts.length > 1 ? "abc"[k] : ""), components: { world_shape: sh.shape, curve: sh.curve, material: { asset: PLAIN } } });
       });
     });
   } else if (verge > 0) {
-    const vRing = shapeOf(verge, OVERLAP), vDepth = depthUnder(vRing, y - VERGE_STEP);
-    const ring = onPlane(vRing, y - VERGE_STEP, plane.b, plane.c, vDepth);
-    const vShape = { shape: "Extrude", outline: ring.outline, blend: junction.verge_blend };
-    if (ground) vShape[JOINS] = ground;
-    children.push({ name: "verge", position: ring.position, rotation: ring.rotation, scale: [1, vDepth, 1], components: { world_shape: vShape, material: { asset: GRASS } } });
+    children.push(...laid(shapeOf(verge, OVERLAP), VERGE_STEP, "verge", junction.verge_blend, null));
   }
   if (round) {
     // The island in the middle, and a splitter island in each arm's mouth along its centre line, from

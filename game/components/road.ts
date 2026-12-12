@@ -113,12 +113,62 @@ const mouthOf = (junction) => (junction && junction.mouth > 0 ? junction.mouth :
 
 // ---- The curve, measured as the engine measures it (32 straight steps per Bezier span) ----------
 const STEPS = 32;
+// A cut this close to one of the author's curve points is made at the point (`piece`): a millimetre, the
+// precision a curve is written to anyway, so a cut leaves no sliver shorter than that beside a point.
+const SNAP = 0.001;
+// How gently rounding may bend a short part of a span (`piece`): its curve, written out, bends no tighter
+// than this radius (m) where rounding alone made it bend. Far wider than any outline reaches, so a Sweep
+// never folds on a bend that rounding made.
+const BEND_KEEP = 1000;
+
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const scaled = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
 const len = (a) => Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const r3 = (a) => [Math.round(a[0] * 1000) / 1000, Math.round(a[1] * 1000) / 1000, Math.round(a[2] * 1000) / 1000];
+// A point rounded to `places` decimals.
+const rd = (a, places) => { const k = 10 ** places; return [Math.round(a[0] * k) / k, Math.round(a[1] * k) / k, Math.round(a[2] * k) / k]; };
+// A curve handle rounded so its heading is kept: to the millimetre, but under a metre long to the micrometre,
+// and never coarser than `places` decimals (a short part's own, `fine`).
+const rh = (a, places = 3) => rd(a, Math.max(places, Math.hypot(a[0], a[1], a[2]) >= 1 ? 3 : 6));
+// How many decimals a part of a span with chord `c` metres needs (a millimetre's three at least). Moving
+// an end or a handle of a Bezier by `e` bends it by about 6e/c² (its second derivative over its chord
+// squared), and rounding to a step moves each by up to half of it on every axis, so the step is kept
+// under c²/(6 BEND_KEEP). A cut a few centimetres from one of the author's points leaves such a short
+// part: rounded to the millimetre it bent at a metre's radius and its Sweep folded (Home Farm's Lane,
+// 2026-12-12); kept to its own precision it is exactly the author's curve there.
+function fine(c) {
+  let places = 3;
+  while (places < 12 && 10 ** -places > c * c / (6 * BEND_KEEP)) places++;
+  return places;
+}
+
+// Every builder's children leave through `lean`. Playweft's build call writes what a builder returns out
+// value by value inside the file's step budget: on the Lane (2026-12-12) writing its children cost twice
+// what building them did, most of it curve points' sections repeating the same cross-section. A Sweep's
+// point with no section takes the shape's shared outline, so each Sweep's outline becomes the section
+// most of its points have (its own when that ties), and only the points that differ keep one. The shape
+// is the same, and a road's fitted span writes one section instead of thirty.
+function lean(children) {
+  for (const c of children) {
+    const ws = c.components && c.components.world_shape, cv = c.components && c.components.curve;
+    if (!ws || ws.shape !== "Sweep" || !ws.outline || !cv || !cv.points) continue;
+    const own = JSON.stringify(ws.outline);
+    const keys = cv.points.map((q) => (q.section ? JSON.stringify(q.section) : own));
+    const count = new Map();
+    let best = own, most = 0;
+    for (const k of keys) { const n = (count.get(k) || 0) + 1; count.set(k, n); if (n > most) { most = n; best = k; } }
+    if (count.get(own) === most) best = own;
+    const outline = best === own ? ws.outline : JSON.parse(best);
+    const points = cv.points.map((q, i) => {
+      const { section, ...rest } = q;
+      return keys[i] === best ? rest : Object.assign(rest, { section: section || ws.outline });
+    });
+    c.components = Object.assign({}, c.components, { world_shape: Object.assign({}, ws, { outline }), curve: Object.assign({}, cv, { points }) });
+  }
+  return children;
+}
 
 function bezier(c, u) {
   const v = 1 - u;
@@ -184,20 +234,34 @@ function finer(points, every) {
     const n = Math.max(1, Math.ceil(long / every));
     for (let i = 0; i < n - 1; i++) {
       const [before, after] = split(c, 1 / (n - i));
-      out[out.length - 1].handle_out = r3(sub(before[1], before[0]));
-      out.push({ position: r3(before[3]), handle_in: r3(sub(before[2], before[3])), handle_out: [0, 0, 0] });
+      out[out.length - 1].handle_out = rh(sub(before[1], before[0]));
+      out.push({ position: r3(before[3]), handle_in: rh(sub(before[2], before[3])), handle_out: [0, 0, 0] });
       c = after;
     }
-    out[out.length - 1].handle_out = r3(sub(c[1], c[0]));
-    out.push({ ...b, handle_in: r3(sub(c[2], c[3])) });
+    // A short part (`piece`) keeps the decimals it was written with.
+    const places = fine(len(sub(c[3], c[0])));
+    out[out.length - 1].handle_out = rh(sub(c[1], c[0]), places);
+    out.push({ ...b, handle_in: rh(sub(c[2], c[3]), places) });
   }
   return out;
 }
 
-// The curve from `d0` to `d1` metres along, as a curve's points.
+// The curve from `d0` to `d1` metres along, as a curve's points: the author's own Bezier spans, cut
+// exactly (de Casteljau), so every part bends as the author's curve does there. A cut within SNAP of one
+// of the author's points is made at the point, and the ends and handles of a short part keep the
+// decimals it needs (`fine`), so rounding cannot bend it.
 function piece(m, d0, d1) {
-  let [i0, u0] = locate(m, d0);
-  let [i1, u1] = locate(m, d1);
+  // Where `d` falls, as [span, along it], moved onto the author's point when it is within SNAP of one
+  // (measured straight: beside a short handle the curve creeps, and a cut a few millimetres along it
+  // can stand micrometres from the point).
+  const snapped = (d) => {
+    const [i, u] = locate(m, d), c = m.spans[i], at = bezier(c, u);
+    return len(sub(at, c[0])) < SNAP ? [i, 0] : len(sub(c[3], at)) < SNAP ? [i, 1] : [i, u];
+  };
+  let [i0, u0] = snapped(d0);
+  let [i1, u1] = snapped(d1);
+  // A piece that lies within SNAP of one point would snap to nothing there: it is cut where asked.
+  if (i1 + u1 <= i0 + u0) { [i0, u0] = locate(m, d0); [i1, u1] = locate(m, d1); }
   if (u0 >= 1 && i0 < i1) { i0++; u0 = 0; }
   if (u1 <= 0 && i1 > i0) { i1--; u1 = 1; }
   const parts = [];
@@ -209,13 +273,15 @@ function piece(m, d0, d1) {
     for (let i = i0 + 1; i < i1; i++) parts.push(m.spans[i]);
     parts.push(split(m.spans[i1], u1)[0]);
   }
+  const places = parts.map((c) => fine(len(sub(c[3], c[0]))));
   const points = [];
   for (let k = 0; k <= parts.length; k++) {
     const before = parts[k - 1], next = parts[k];
     const at = next ? next[0] : before[3];
     const hin = before ? sub(before[2], before[3]) : scaled(sub(next[1], next[0]), -1);
     const hout = next ? sub(next[1], next[0]) : scaled(hin, -1);
-    points.push({ position: r3(at), handle_in: r3(hin), handle_out: r3(hout) });
+    const p = Math.max(before ? places[k - 1] : 3, next ? places[k] : 3);
+    points.push({ position: rd(at, p), handle_in: rh(hin, p), handle_out: rh(hout, p) });
   }
   return points;
 }
@@ -403,13 +469,17 @@ const across = (f, a, b) => {
   return [o[0] + r[0] * a + u[0] * b, o[1] + r[1] * a + u[1] * b, o[2] + r[2] * a + u[2] * b];
 };
 
-// The least depth at which each of `rows` has its toe `bury` below the ground, from `from[i]` (row i's
-// least) to `most`, `toe(row, t)` giving the toe at depth `t` as [x, y, z]. Tried every `coarse` metres
-// first, then by `step` inside the bracket that holds the first buried one: two questions to the ground,
-// however many rows. A deeper toe found past a bump is still buried, only deeper than it need be. A row
-// never buried answers Infinity where there is ground under its deepest toe (a hillside falling away more
-// steeply than the bank: the bank never reaches it), and null where there is none (off the map).
-function shallowest(ground, rows, toe, from, most, step, coarse, bury) {
+// The least depth at which each of `rows` has its toes `bury` below the ground, from `from[i]` (row i's
+// least) to `most`, `toes(row, t)` giving the row's toes at depth `t` as a list of [x, y, z] (one section's
+// toe, or the same toe placed in several frames that must all take one depth). Tried every `coarse` metres
+// first, then by `step` inside the bracket that holds the first buried one. Every row's least depth is asked
+// alone first, since most toes are buried there (a road near the level of its ground), and only the rows
+// that are not climb the rest of their ladder: three questions to the ground, however many rows, and a
+// fraction of the toes. A row is buried at a depth when every toe of it with ground under it is; a toe with
+// none (off the map) holds nothing up. A deeper toe found past a bump is still buried, only deeper than it
+// need be. A row never buried answers Infinity where there is ground under its deepest toes (a hillside
+// falling away more steeply than the bank: the bank never reaches it), and null where there is none.
+function shallowest(ground, rows, toes, from, most, step, coarse, bury) {
   const ladders = rows.map((_, i) => {
     const ladder = [];
     for (let t = from[i]; t < most - 1e-9; t += coarse) ladder.push(t);
@@ -417,16 +487,33 @@ function shallowest(ground, rows, toe, from, most, step, coarse, bury) {
     return ladder;
   });
   const ask = (pairs) => {
-    const toes = pairs.map(([row, t]) => toe(row, t));
-    const heard = ground.at(toes.map((p) => [p[0], p[2]]));
-    return toes.map((p, i) => (heard[i] ? p[1] <= heard[i].height - bury : null));
+    const sets = pairs.map(([row, t]) => toes(row, t));
+    const heard = ground.at(sets.flat().map((p) => [p[0], p[2]]));
+    let h = 0;
+    return sets.map((set) => {
+      let any = false, all = true;
+      for (const p of set) {
+        const g = heard[h++];
+        if (!g) continue;
+        any = true;
+        if (p[1] > g.height - bury) all = false;
+      }
+      return any ? all : null;
+    });
   };
-  const first = ask(rows.flatMap((row, i) => ladders[i].map((t) => [row, t])));
+  const first = ask(rows.map((row, i) => [row, ladders[i][0]]));
+  const climb = [];
+  rows.forEach((row, i) => { if (first[i] !== true) for (let k = 1; k < ladders[i].length; k++) climb.push([row, ladders[i][k]]); });
+  const rest = climb.length ? ask(climb) : [];
   const out = [], fine = [], of = [];
   let at = 0;
   rows.forEach((row, i) => {
-    const ladder = ladders[i], tried = first.slice(at, at + ladder.length);
-    at += ladder.length;
+    const ladder = ladders[i];
+    let tried = [first[i]];
+    if (first[i] !== true) {
+      tried = tried.concat(rest.slice(at, at + ladder.length - 1));
+      at += ladder.length - 1;
+    }
     const c = tried.indexOf(true);
     if (c < 0) return out.push(tried[tried.length - 1] === null ? null : Infinity);
     out.push(ladder[c]);
@@ -452,8 +539,10 @@ const REACH_BURY = 0.5, REACH_STEP = 0.5, REACH_COARSE = 4, REACH_MAX = 40, REAC
 // For each of `frames` (a section's place: pointFrames or path.at) and each of `banks`, the least depth from
 // `least` at which that bank's toe is buried. A bank is a function (i, t) → its toe's distance across
 // (right +) in frame i's section at depth t; the toe stands t below the section's origin. `options`:
-// `atLeast(i, b)`, a bank's least depth at a frame (or undefined), and `offMap(i, b)`, the depth it takes
-// where there is no ground under its toe (else `least`).
+// `atLeast(i, b)`, a bank's least depth at a frame (or undefined), `offMap(i, b)`, the depth it takes
+// where there is no ground under its toe (else `least`), and `with(i)`, more frames (or none) that carry
+// frame i's section too (an abutment tail running on from a road's end): its toes there are fitted with
+// its own, at one depth, and the ground under them counts towards its low.
 // Each frame then takes, bank by bank, the deepest of its own and its neighbours' (of every frame,
 // `together`), so the toes stay buried where a Sweep eases from one section to the next; where its own toe
 // would then stand clear of the ground (the ground falls away past it), it goes on down to the next depth
@@ -465,7 +554,8 @@ const REACH_BURY = 0.5, REACH_STEP = 0.5, REACH_COARSE = 4, REACH_MAX = 40, REAC
 function fitBanks(ground, frames, banks, least, together, options) {
   const opt = options || {};
   const rows = frames.flatMap((_, i) => banks.map((_, b) => [i, b]));
-  const toe = ([i, b], t) => across(frames[i], banks[b](i, t), -t);
+  const placed = frames.map((f, i) => [f].concat((opt.with && opt.with(i)) || []));
+  const toe = ([i, b], t) => { const x = banks[b](i, t); return placed[i].map((f) => across(f, x, -t)); };
   const found = shallowest(ground, rows, toe, rows.map(() => least), REACH_MAX, REACH_STEP, REACH_COARSE, REACH_BURY);
   const own = rows.map(([i, b], k) => {
     const f = found[k] === null ? (opt.offMap ? opt.offMap(i, b) : least) : Math.min(found[k], REACH_MAX);
@@ -493,19 +583,21 @@ function fitBanks(ground, frames, banks, least, together, options) {
     const xs = ds.map((t, b) => banks[b](i, t));
     const from = Math.min(0, ...xs), to = Math.max(0, ...xs);
     const cnt = Math.max(1, Math.ceil((to - from) / REACH_ACROSS));
-    for (let j = 0; j <= cnt; j++) {
-      under.push(i);
-      at.push(across(frames[i], from + ((to - from) * j) / cnt, 0));
+    for (const f of placed[i]) {
+      for (let j = 0; j <= cnt; j++) {
+        under.push(i);
+        at.push({ f, q: across(f, from + ((to - from) * j) / cnt, 0) });
+      }
     }
   });
   const lows = frames.map(() => Infinity);
-  ground.at(at.map((q) => [q[0], q[2]])).forEach((g, j) => {
+  ground.at(at.map(({ q }) => [q[0], q[2]])).forEach((g, j) => {
     if (!g) return;
-    const up = frames[under[j]].up, n = g.normal;
+    const up = at[j].f.up, n = g.normal;
     // Where the ground leans more than half way to the road's up along it, its gradient says little
     // about the ground a section's height away: read it as level there.
     const lean = n[1] > 0 ? (up[0] * -n[0] + up[2] * -n[2]) / n[1] : 0;
-    const h = (g.height - REACH_BURY - at[j][1]) / (lean < up[1] / 2 ? up[1] - lean : up[1]);
+    const h = (g.height - REACH_BURY - at[j].q[1]) / (lean < up[1] / 2 ? up[1] - lean : up[1]);
     lows[under[j]] = Math.min(lows[under[j]], h);
   });
   return { deep, lows, low: Math.min(...lows) };
@@ -844,17 +936,19 @@ pw.defineComponent("road", {
       return near >= FILL_RUN ? 0 : p.natural.depth + (FILL_DEPTH - p.natural.depth) * (1 - near / FILL_RUN);
     };
     // Over a Height Map, each end of a bridge has its abutment tail's banks fitted to the ground under the
-    // tail (level, as the road is there; FILL_DEPTH deep off the map), and the span meeting it takes at least
-    // those depths at the joint; the tail then takes the span's (fitStretch), so the two meet in one section.
+    // tail (level, as the road is there; FILL_DEPTH deep off the map): one section, so one depth whose toes
+    // are buried at the tail's start, middle and end alike. The span meeting it takes at least those depths
+    // at the joint, its joint section fitted with the tail's middle and end (fitStretch); the tail then takes
+    // the span's, so the two meet in one section whose toes are buried all along the tail.
     const tails = [];
     if (reach && natural) {
       for (const pc of pieces) {
         if (pc.kind !== "bridge") continue;
         const run = Math.min(ABUTMENT, pc.d1 - pc.d0);
         for (const [at, dir] of [[pc.d0, 1], [pc.d1, -1]]) {
-          const frames = [0, 0.5, 1].map((f) => path.at(at + dir * f * run));
-          const { deep, low } = fitBanks(reach, frames, roadBanks(p, true, [true, true, true]), p.natural.depth, true, { offMap: () => FILL_DEPTH });
-          tails.push({ at, deep: deep[0], low, section: null });
+          const on = [0.5, 1].map((f) => path.at(at + dir * f * run));
+          const { deep, low } = fitBanks(reach, [path.at(at)], roadBanks(p, true, [true]), p.natural.depth, false, { offMap: () => FILL_DEPTH, with: () => on });
+          tails.push({ at, on, deep: deep[0], low, section: null });
         }
       }
     }
@@ -904,6 +998,7 @@ pw.defineComponent("road", {
       const { deep, lows } = fitBanks(reach, pointFrames(all), roadBanks(p, natural, levels), natural ? p.natural.depth : p.depth, false, {
         offMap: (i) => (natural ? Math.max(p.natural.depth, deepAt(along[i])) : p.depth),
         atLeast: (i, b) => (i === 0 && t0 ? t0.deep[b] : i === end && t1 ? t1.deep[b] : undefined),
+        with: (i) => (i === 0 && t0 ? t0.on : i === end && t1 ? t1.on : null),
       });
       // One bottom per span, the lowest under any of its sections; at a joint, the lower of the two spans'.
       const spanLow = of.map((idx) => Math.min(...idx.map((f) => lows[f])));
@@ -915,7 +1010,8 @@ pw.defineComponent("road", {
           pts[i].section = roadSection(p, natural, lvl, { left: deep[f][0], right: deep[f][1], bottom: bottomAt(j, i) }).outline;
         });
       });
-      // An abutment tail at either end takes that end's banks (at least its own, from atLeast).
+      // An abutment tail at either end takes that end's banks: at least its own (atLeast), and fitted with its toes
+      // further along the tail (with), so they are buried there too.
       if (t0) t0.section = naturalSection(p, true, undefined, { left: deep[0][0], right: deep[0][1], bottom: Math.min(t0.low, bottomAt(0, 0)) });
       if (t1) t1.section = naturalSection(p, true, undefined, { left: deep[end][0], right: deep[end][1], bottom: Math.min(t1.low, bottomAt(of.length - 1, of[of.length - 1].length - 1)) });
     };
@@ -1034,7 +1130,7 @@ pw.defineComponent("road", {
         if (isBridge || !joinsAfter) flushCut();
       }
     }
-    return out;
+    return lean(out);
   },
 });
 
@@ -1056,7 +1152,7 @@ pw.defineComponent("road_fill", {
   terrain: pw.object({ doc: "The ground's own shape (its Height Map): the laid ground's bottom stays under it." }),
 }, {
   build(fill, object) {
-    return buildFill(fill, object);
+    return lean(buildFill(fill, object));
   },
 });
 
@@ -1297,7 +1393,7 @@ pw.defineComponent("junction", {
   ground: pw.object({ doc: "The object whose world shapes the pad is built among (the ground's group), as the roads' ground." }),
 }, {
   build(junction, object) {
-    return buildJunction(junction, object);
+    return lean(buildJunction(junction, object));
   },
 });
 
@@ -1744,11 +1840,14 @@ function shoulderSweep(p, corner, heightAt, ground) {
   roles.forEach((role, i) => {
     if (role === "grass") faces["band " + (i + 1)] = GRASS;
   });
-  // Smooth handles through the run (Catmull-Rom), so the arcs stay round.
+  // Smooth handles through the run (Catmull-Rom's heading), so the arcs stay round. Each handle is a third
+  // of its own side's step: the corner's points stand unevenly (a long run in from the mouth, then the arc's
+  // short steps), and a handle sized by both steps overshot the short one, kinking the curve into a fold.
   const points = pts.map((q, i) => {
     const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-    const h = scaled(sub(b, a), i === 0 || i === pts.length - 1 ? 1 / 3 : 1 / 6);
-    return { position: r3(q), handle_in: r3(scaled(h, -1)), handle_out: r3(h) };
+    const way = sub(b, a), wl = len(way) || 1;
+    const hin = scaled(way, -len(sub(q, a)) / 3 / wl), hout = scaled(way, len(sub(b, q)) / 3 / wl);
+    return { position: r3(q), handle_in: rh(hin), handle_out: rh(hout) };
   });
   if (ground) {
     // The shoulder is on the run's left: its toe stands at minus the squeezed foot.
@@ -1867,7 +1966,9 @@ function buildJunction(junction, object) {
       need = Math.min(need, REACH_MAX);
       const moved = Math.abs(need - depth);
       depth = need;
-      if (moved < 0.01) break;
+      // On a level plane the bottom stands straight under the top whatever the depth: the next round would
+      // read the same ground and answer the same.
+      if (moved < 0.01 || (plane.b === 0 && plane.c === 0)) break;
     }
     return depth;
   };
@@ -1979,7 +2080,7 @@ pw.defineComponent("slip", {
   ground: pw.object({ doc: "The object whose world shapes the slip is built among (the ground's group), as the roads' ground." }),
 }, {
   build(slip, object) {
-    return buildSlip(slip, object);
+    return lean(buildSlip(slip, object));
   },
 });
 
@@ -2353,7 +2454,7 @@ pw.defineComponent("approach", {
   terrain: pw.object({ doc: "The ground's own shape (its Height Map), as the road's terrain: the turn lanes' banks reach it." }),
 }, {
   build(approach, object) {
-    return buildApproach(approach, object);
+    return lean(buildApproach(approach, object));
   },
 });
 

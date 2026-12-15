@@ -864,6 +864,9 @@ function cutSection(p, natural) {
 // (Playweft PR #824).
 const FORMATION = {
   "two-lane": { shoulder: 0.8, fall: 0.04, ditch: [0.5, 0.2, 0.4], ditchDepth: 0.3, skirt: 1, blend: 6, cutBlend: 2 },
+  // A back lane's ditch is smaller. Its shoulder falls as far as a two-lane's (0.8 × 0.04), so where the two
+  // meet at a junction their level ends stand at the same rim height as the junction's one flat formation.
+  "back lane": { shoulder: 0.8, fall: 0.04, ditch: [0.4, 0.2, 0.3], ditchDepth: 0.25, skirt: 1, blend: 6, cutBlend: 2 },
 };
 const formationOf = (road) => (isNatural(road) && FORMATION[profileName(road.profile)]) || null;
 const FORM_FACES = { lip: KERB, shoulder: KERB, ditch: GRASS, grass: GRASS };

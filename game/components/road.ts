@@ -20,8 +20,8 @@
 // ---- Profiles, as data -------------------------------------------------------------------------
 // deck: half its width; kerb: a flush strip beyond the deck, 0 for none; verge: flat grass beyond
 // that; depth and slope: the bank from the verge down into the ground (metres down, and across per
-// metre down). repeat: the deck material's dash period (metres): every span is a whole number of
-// them. span: how long a span is aimed at. material: the deck's material.
+// metre down). repeat: the deck material's dash period (metres): spans are cut at whole numbers of
+// them where they can be, and each deck span tells its material where it starts along the road. span: how long a span is aimed at. material: the deck's material.
 const GRASS = "01M7401DG253AMVJXK6H82N33K";
 const KERB = "01M7TXFYTVTZPQ53CG8VXAMNFN";
 const PARAPET = "01M7TXFYWMQTG4T8QK8K89JRY2";
@@ -1151,7 +1151,11 @@ pw.defineComponent("road", {
       // The shared outline is the profile's own, as with no Height Map; a fitted span's (whose every point
       // carries a section of the fitted shape) is its first point's.
       const shape = { shape: "Sweep", outline: fitted ? points[0].section : outline, follow: "Upright", rings: "Square", interval: road.interval, faces, blend: isBridge ? 0 : bed ? form.blend : road.blend };
-      const lines = isBridge ? null : marksOn(linesOn(mouths, d0, d1), sideMarks, d0, d1);
+      let lines = isBridge ? null : marksOn(linesOn(mouths, d0, d1), sideMarks, d0, d1);
+      // The deck counts its dashes and hatching from the road's start (road_deck's `phase`), so they run on
+      // unbroken across a span that isn't a whole number of periods (the EASE metres before a junction), past a
+      // junction and over a bridge.
+      if (d0 > 0.0005) lines = Object.assign(lines || {}, { phase: Math.round(d0 * 1000) / 1000 });
       // A bridge's span joins the ground's group too (hard, at blend 0): built in a group of its own its deck
       // met the blended road's at a sub-centimetre seam that read as a ragged crest at kart height (Playweft).
       if (ground) shape[JOINS] = ground;

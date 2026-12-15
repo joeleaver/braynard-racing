@@ -2,8 +2,9 @@ material 3d;
 // A road's deck, laid by the road builder (components/road.ts): plain grey-box tarmac with its
 // markings drawn here, not placed. A Sweep's texture u is how far along its span, v how far across it
 // from the middle, both in metres, so every line is worked out from those two and the params below.
-// The road builder cuts its spans at whole numbers of `period`, so dashes run on unbroken from one
-// span into the next. The tarmac's grain comes from the world position, so it never restarts at a
+// Dashes and hatching are counted along the whole road, not the span: `phase` is how far along the road
+// the span starts, so they run on unbroken from one span into the next, past a junction too. The
+// tarmac's grain comes from the world position, so it never restarts at a
 // joint either. One material per road profile; the params say how that profile is marked:
 //
 //   centre line (when there's no median) — lanes either side, `lanes` each way, `lane_width` wide,
@@ -86,6 +87,8 @@ param edge_gap: vec4f = (0.0, 0.0, 0.0, 0.0);
 param edge_gap_2: vec4f = (0.0, 0.0, 0.0, 0.0);
 param ahead: vec4f = (0.0, 0.0, 0.0, 0.0);
 param ahead_2: vec4f = (0.0, 0.0, 0.0, 0.0);
+// A deck span: how far along its road it starts (metres), so its dashes and hatching keep the road's count.
+param phase: f32 = 0.0 range(0, 100000);
 // Wear: how strongly the wheel tracks, braking grime, dirty edges and patches show (0 none, 1 full).
 param wear: f32 = 1.0 range(0, 2);
 
@@ -382,19 +385,19 @@ fn surface(s: SurfaceIn) -> Surface {
         if params.centre >= 1.5 || (warning && params.centre >= 0.5) {
             ypaint = max(ypaint, max(stroke(across - lw, lw * 0.5, aa), stroke(across + lw, lw * 0.5, aa)));
         } else if params.centre >= 0.5 {
-            ypaint = max(ypaint, stroke(across, lw * 0.5, aa) * dashed(along, params.dash, params.period, aa));
+            ypaint = max(ypaint, stroke(across, lw * 0.5, aa) * dashed(along + params.phase, params.dash, params.period, aa));
         }
     } else {
         // A divided road: each carriageway's left edge, by the median, is yellow, and so is its hatching.
         ypaint = max(ypaint, stroke(side - params.median, params.edge_width * 0.5, aa));
         if params.hatch > 0.0 && side < params.median {
-            ypaint = max(ypaint, hatched(along, side, params.hatch, aa));
+            ypaint = max(ypaint, hatched(along + params.phase, side, params.hatch, aa));
         }
     }
     // Lane lines between the lanes each way.
     for (var k = 1.0; own_lanes && k < params.lanes; k = k + 1.0) {
         let at = params.median + k * params.lane_width;
-        paint = max(paint, stroke(side - at, params.line_width * 0.5, aa) * dashed(along, params.lane_dash, params.period, aa));
+        paint = max(paint, stroke(side - at, params.line_width * 0.5, aa) * dashed(along + params.phase, params.lane_dash, params.period, aa));
     }
     // The edge line where the lanes end, and the hard shoulder beyond it.
     if own_lanes && params.edge_width > 0.0 && lanes_out < params.half_width {
@@ -402,13 +405,13 @@ fn surface(s: SurfaceIn) -> Surface {
         // Beside a slip: a wide dotted line, 0.9 m on in every 3.6 m (white either side).
         let slip_by = params.role < 0.5 && (by_slip(along, across, params.edge_gap) || by_slip(along, across, params.edge_gap_2));
         if slip_by {
-            edge_line = stroke(side - lanes_out, 0.1, aa) * dashed(along, 0.9, 3.6, aa);
+            edge_line = stroke(side - lanes_out, 0.1, aa) * dashed(along + params.phase, 0.9, 3.6, aa);
         }
         // A one-way road's left edge (driving along u, its left is -across) is yellow.
         if params.one_way > 0.5 && across < 0.0 && !slip_by { ypaint = max(ypaint, edge_line); }
         else { paint = max(paint, edge_line); }
         if params.hatch > 0.0 && side > lanes_out + params.edge_width && side < params.half_width - 0.2 {
-            paint = max(paint, hatched(along, side, params.hatch, aa));
+            paint = max(paint, hatched(along + params.phase, side, params.hatch, aa));
         }
     }
 

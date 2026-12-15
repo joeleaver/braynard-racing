@@ -868,13 +868,17 @@ const FORMATION = {
 const formationOf = (road) => (isNatural(road) && FORMATION[profileName(road.profile)]) || null;
 const FORM_FACES = { lip: KERB, shoulder: KERB, ditch: GRASS, grass: GRASS };
 // The bed's top on the right, crown outward: [x, y, the role of the part from this point to the next].
+// `level`: the section a bed ends with at a junction's mouth (or a bridge's end), no crossfall and the ditch filled
+// to the rim (as a ditch goes into a pipe under the side road), so the bed meets the junction's flat formation
+// flush instead of its ditch running into the formation's wall. The loft eases the ditch up over the bed's last
+// EASE metres.
 function bedTop(p, f, level) {
   const cf = level ? 0 : p.natural.crossfall, half = p.deck + p.kerb;
   let x = half + p.natural.edge, y = DECK_Y - x * cf;
   const pts = [[0, DECK_Y, "deck"], [half, DECK_Y - half * cf, "edge"], [x, y, "lip"]];
   x += LIP[0]; y -= LIP[1]; pts.push([x, y, "shoulder"]);
   x += f.shoulder; y -= f.shoulder * f.fall; pts.push([x, y, "ditch"]);
-  const [a, b, c] = f.ditch, low = y - f.ditchDepth;
+  const [a, b, c] = f.ditch, low = level ? y : y - f.ditchDepth;
   pts.push([x + a, low, "ditch"], [x + a + b, low, "ditch"], [x + a + b + c, y, "grass"]);
   return pts;
 }

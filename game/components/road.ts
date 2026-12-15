@@ -97,6 +97,8 @@ const DECK_Y = 0.06;
 const VERGE_STEP = 0.06;
 // How far a junction's corner fillets reach into the decks they sit between.
 const OVERLAP = 0.5;
+// How far a junction's shoulder dirt stands proud of its formation's grass, so it is the surface where it lies.
+const DIRT_LIFT = 0.005;
 // The engine's world shape field that puts a shape among another object's shapes (Playweft PR).
 const JOINS = "joins";
 
@@ -2310,14 +2312,17 @@ function buildJunction(junction, object) {
   const beds = reach ? arms.map((arm) => {
     const f = arm.natural ? FORMATION[arm.profile] : null;
     if (!f) return null;
-    const [x, top] = bedTop(profileOf(arm.profile), f, true).pop();
-    return { f, widen: x - arm.half, drop: DECK_Y - top };
+    const r = bedTop(profileOf(arm.profile), f, true), [x, top] = r[r.length - 1];
+    // dirt: how far the shoulder's dirt reaches, to where the (filled) ditch's grass starts.
+    return { f, widen: x - arm.half, dirt: r.find((q) => q[2] === "ditch")[0] - arm.half, drop: DECK_Y - top };
   }) : [];
   const formed = beds.filter(Boolean).sort((a, b) => b.widen - a.widen)[0] || null;
   if (formed) {
     // An arm with no bed (a road built the old way) takes the widest bed's widening, as it did before.
     formed.arms = arms.map((arm, i) => Object.assign({}, arm, { half: arm.half + (beds[i] ? beds[i].widen : formed.widen) }));
     formed.fan = arms.length >= 2 ? fanOf(formed.arms, plane) : null;
+    formed.dirt = Math.max(...beds.filter(Boolean).map((bed) => bed.dirt));
+    formed.dirtArms = arms.map((arm, i) => Object.assign({}, arm, { half: arm.half + (beds[i] ? beds[i].dirt : formed.dirt) }));
   }
   if (terrainId) {
     // The pad clears the ground above it out to the arms' shoulders, as the roads do.
@@ -2344,9 +2349,12 @@ function buildJunction(junction, object) {
     });
   }
   if (formed) {
-    const w = formed.widen;
-    const ring = round ? roundaboutOutline(formed.arms, 0, outer + w, flareR - w, OVERLAP) : outlineOf(formed.arms, 0, junction.radius - w, OVERLAP);
-    children.push(...laid(ring, formed.drop, "formation", formed.f.blend, () => ({ material: { asset: KERB } }), formed.fan));
+    // Grass out to the rims, as the beds' filled ditches are at their ends, and the shoulders' dirt on it out to
+    // where each bed's own dirt stops, DIRT_LIFT proud so it is the surface there: one slab all dirt read a
+    // metre wider each side than the road coming into it.
+    const ringOf = (wideArms, w) => round ? roundaboutOutline(wideArms, 0, outer + w, flareR - w, OVERLAP) : outlineOf(wideArms, 0, junction.radius - w, OVERLAP);
+    children.push(...laid(ringOf(formed.arms, formed.widen), formed.drop, "formation", formed.f.blend, null, formed.fan));
+    children.push(...laid(ringOf(formed.dirtArms, formed.dirt), formed.drop - DIRT_LIFT, "formation dirt", formed.f.blend, () => ({ material: { asset: KERB } }), formed.fan));
   } else if (arms.some((arm) => arm.natural)) {
     // Natural shoulders: along each corner, from one arm's mouth round to the next, a Sweep of the
     // same rolled shoulder the arms have, starting at the pad's edge, so pad and road edges are one. It

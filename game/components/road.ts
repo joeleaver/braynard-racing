@@ -2274,10 +2274,10 @@ function buildJunction(junction, object) {
     }
     return depth;
   };
-  // A flat outline round the middle laid as the top's sectors (fan.pieces), `drop` below it: one Extrude
+  // A flat outline round the middle laid as the top's sectors (fan.pieces, or `sectors`), `drop` below it: one Extrude
   // each, named `name`, `name 2`, …, all grass but their tops, which take `top` (a material and its values
   // for the piece, from its onPlane; null leaves them grass all over).
-  const laid = (ring, drop, name, blend, top) => (fan ? fan.pieces(ring, drop) : [{ ring, top: y - drop, b: plane.b, c: plane.c }]).map((pc, k) => {
+  const laid = (ring, drop, name, blend, top, sectors = fan) => (sectors ? sectors.pieces(ring, drop) : [{ ring, top: y - drop, b: plane.b, c: plane.c }]).map((pc, k) => {
     const depth = depthUnder(pc.ring, pc.top, pc.b, pc.c);
     const on = onPlane(pc.ring, pc.top, pc.b, pc.c, depth);
     const faces = top ? { bottom: GRASS } : {};
@@ -2301,15 +2301,24 @@ function buildJunction(junction, object) {
   // melts into the ground below by `verge_blend`, as a road's banks do.
   const terrainId = object.refs && object.refs.terrain ? object.refs.terrain.id : null;
   // Roads, take two: where an arm's road lays a formation bed, the junction's ground is one flat Extrude under
-  // the pad, the arms' merged outline out to the widest bed's rim, at the rim's height level across (as the
-  // beds end, level, at their mouths), melting into the ground by that bed's blend. It stands in for the
+  // the pad, the arms' merged outline out to each bed's own rim, at the rim's height level across (as the
+  // beds end, level, at their mouths), melting into the ground by the widest bed's blend. It stands in for the
   // corner shoulders and the verge ring. Its top is the shoulders' dirt (the pad covers the middle); walls grass.
-  const formed = reach ? arms.map((arm) => {
+  // Its sectors (`fan`) have their mouth spokes out at the rims, so each mouth's sector is level across the
+  // whole bed's end: with the pad's spokes, at the deck's edges, the slab beyond them lay on a corner sector,
+  // tilted across the mouth, and stood centimetres off the bed's level end at its corners (a crease).
+  const beds = reach ? arms.map((arm) => {
     const f = arm.natural ? FORMATION[arm.profile] : null;
     if (!f) return null;
     const [x, top] = bedTop(profileOf(arm.profile), f, true).pop();
     return { f, widen: x - arm.half, drop: DECK_Y - top };
-  }).filter(Boolean).sort((a, b) => b.widen - a.widen)[0] : null;
+  }) : [];
+  const formed = beds.filter(Boolean).sort((a, b) => b.widen - a.widen)[0] || null;
+  if (formed) {
+    // An arm with no bed (a road built the old way) takes the widest bed's widening, as it did before.
+    formed.arms = arms.map((arm, i) => Object.assign({}, arm, { half: arm.half + (beds[i] ? beds[i].widen : formed.widen) }));
+    formed.fan = arms.length >= 2 ? fanOf(formed.arms, plane) : null;
+  }
   if (terrainId) {
     // The pad clears the ground above it out to the arms' shoulders, as the roads do.
     const reachOut = formed ? formed.widen : arms.reduce((v, arm) => {
@@ -2335,7 +2344,9 @@ function buildJunction(junction, object) {
     });
   }
   if (formed) {
-    children.push(...laid(shapeOf(formed.widen, OVERLAP), formed.drop, "formation", formed.f.blend, () => ({ material: { asset: KERB } })));
+    const w = formed.widen;
+    const ring = round ? roundaboutOutline(formed.arms, 0, outer + w, flareR - w, OVERLAP) : outlineOf(formed.arms, 0, junction.radius - w, OVERLAP);
+    children.push(...laid(ring, formed.drop, "formation", formed.f.blend, () => ({ material: { asset: KERB } }), formed.fan));
   } else if (arms.some((arm) => arm.natural)) {
     // Natural shoulders: along each corner, from one arm's mouth round to the next, a Sweep of the
     // same rolled shoulder the arms have, starting at the pad's edge, so pad and road edges are one. It

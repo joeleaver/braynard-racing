@@ -2166,6 +2166,15 @@ function shoulderSweep(run, heightAt, ground) {
 function buildJunction(junction, object) {
   const arms = armsOf(junction, object);
   if (arms.length === 0) return [];
+  // A road on a formation bed has its tarmac out over its edge (the bed's "edge" band, in the deck's
+  // material) to the lip: the pad's mouth is that wide, so the road's tarmac doesn't stand out past the
+  // pad's edge where they meet.
+  // `lip` keeps that extra apart: stop lines, signals and the beds' widths still go from the deck's edge.
+  if (groundOf(object)) for (const arm of arms) if (arm.natural && FORMATION[arm.profile]) {
+    arm.lip = profileOf(arm.profile).natural.edge;
+    arm.half += arm.lip;
+  }
+  const deckHalf = (arm) => arm.half - (arm.lip || 0);
   const plane = planeOf(arms);
   const y = plane.a + DECK_Y;
   // The top's height anywhere (fanOf): the sectors meeting every arm's own deck at its mouth. A dead end (one
@@ -2198,7 +2207,7 @@ function buildJunction(junction, object) {
     const sy = H(mid);
     // Braynard drives on the right (Joe, 2026-11-22): traffic comes in against u, on its own right, which is
     // -left. `l` is the stop line's incoming edge, `r` its other end.
-    const l = add(mid, scaled(left, -arm.half)), r = add(mid, scaled(left, arm.half));
+    const l = add(mid, scaled(left, -deckHalf(arm))), r = add(mid, scaled(left, deckHalf(arm)));
     const rd = (v) => Math.round(v * 1000) / 1000;
     children.push({
       name: "arm " + (i + 1),
@@ -2207,7 +2216,7 @@ function buildJunction(junction, object) {
         road_arm: {
           junction: object.name, key, index: i + 1, road: arm.road, dir: arm.dir, at: rd(arm.at),
           heading: Math.round(Math.atan2(arm.u[2], arm.u[0]) * 1800 / Math.PI) / 10,
-          half_width: arm.half, profile: arm.profile, rule: rules[i].rule, signal_group: rules[i].group,
+          half_width: deckHalf(arm), profile: arm.profile, rule: rules[i].rule, signal_group: rules[i].group,
           stop_at: rd(mouthOf(junction) + STOP_OUT),
           stop_l_x: rd(l[0]), stop_l_y: rd(sy), stop_l_z: rd(l[2]), stop_r_x: rd(r[0]), stop_r_y: rd(sy), stop_r_z: rd(r[2]),
         },
@@ -2226,7 +2235,7 @@ function buildJunction(junction, object) {
     arms.forEach((arm, i) => {
       const left = [-arm.u[2], 0, arm.u[0]];
       const across = Math.hypot(arm.p[0], arm.p[2]) + 2.0;
-      const base = add(scaled(arm.u, -across), scaled(left, -(arm.half + 1.5)));
+      const base = add(scaled(arm.u, -across), scaled(left, -(deckHalf(arm) + 1.5)));
       const by = H(base);
       const rd = (v) => Math.round(v * 1000) / 1000;
       const yaw = Math.round(-Math.atan2(arm.u[2], arm.u[0]) * 1800 / Math.PI) / 10;
@@ -2279,25 +2288,27 @@ function buildJunction(junction, object) {
   // A flat outline round the middle laid as the top's sectors (fan.pieces, or `sectors`), `drop` below it: one Extrude
   // each, named `name`, `name 2`, …, all grass but their tops, which take `top` (a material and its values
   // for the piece, from its onPlane; null leaves them grass all over).
-  const laid = (ring, drop, name, blend, top, sectors = fan) => (sectors ? sectors.pieces(ring, drop) : [{ ring, top: y - drop, b: plane.b, c: plane.c }]).map((pc, k) => {
+  const laid = (ring, drop, name, blend, top, sectors = fan, walls = GRASS) => (sectors ? sectors.pieces(ring, drop) : [{ ring, top: y - drop, b: plane.b, c: plane.c }]).map((pc, k) => {
     const depth = depthUnder(pc.ring, pc.top, pc.b, pc.c);
     const on = onPlane(pc.ring, pc.top, pc.b, pc.c, depth);
     const faces = top ? { bottom: GRASS } : {};
-    if (top) for (let w = 1; w <= on.outline.length; w++) faces["wall " + w] = GRASS;
+    if (top) for (let w = 1; w <= on.outline.length; w++) faces["wall " + w] = walls;
     const shape = { shape: "Extrude", outline: on.outline, faces, blend };
     if (ground) shape[JOINS] = ground;
     const look = top ? top(on) : { material: { asset: GRASS } };
     return { name: k ? name + " " + (k + 1) : name, position: on.position, rotation: on.rotation, scale: [1, depth, 1], components: Object.assign({ world_shape: shape }, look) };
   });
-  // The pad: tarmac on top only; its walls and bottom are grass, so where a round passes over its edge
-  // it reads as a kerbed apron into the verge.
+  // The pad: tarmac on top; its bottom is grass. Its walls are grass too, so where a round passes over
+  // its edge it reads as a kerbed apron into the verge, except on formation beds, where the pad's edge
+  // stands on the slab as the roads' edges stand on their beds: there its walls are the roads' lip.
   const round = pick(junction.kind, ["crossroads", "roundabout"]) === "roundabout";
   const outer = (junction.island > 0 ? junction.island : 8) + (junction.ring > 0 ? junction.ring : 8);
   const flareR = junction.flare > 0 ? junction.flare : 10;
   const shapeOf = (widen, reach) => round ? roundaboutOutline(arms, widen, outer, flareR, reach) : outlineOf(arms, widen, junction.radius, reach);
   const padRing = shapeOf(0, OVERLAP);
   // Each piece draws the junction's markings in its own space (they meet to within a few millimetres).
-  children.push(...laid(padRing, 0, "pad", junction.blend, (on) => ({ material: { asset: PLAIN }, material_values: padMarks(arms, rules, on, round, junction) })));
+  const onBeds = arms.some((arm) => arm.natural && FORMATION[arm.profile]) && !!groundOf(object);
+  children.push(...laid(padRing, 0, "pad", junction.blend, (on) => ({ material: { asset: PLAIN }, material_values: padMarks(arms, rules, on, round, junction) }), fan, onBeds ? KERB : GRASS));
   // The verge ring: the same outline widened by the verge, a step below the deck, all grass. Inside the
   // pad the pad's deck stands above it; beyond, it meets each road's verge at the same height, and it
   // melts into the ground below by `verge_blend`, as a road's banks do.
@@ -2314,15 +2325,15 @@ function buildJunction(junction, object) {
     if (!f) return null;
     const r = bedTop(profileOf(arm.profile), f, true), [x, top] = r[r.length - 1];
     // dirt: how far the shoulder's dirt reaches, to where the (filled) ditch's grass starts.
-    return { f, widen: x - arm.half, dirt: r.find((q) => q[2] === "ditch")[0] - arm.half, drop: DECK_Y - top };
+    return { f, widen: x - deckHalf(arm), dirt: r.find((q) => q[2] === "ditch")[0] - deckHalf(arm), drop: DECK_Y - top };
   }) : [];
   const formed = beds.filter(Boolean).sort((a, b) => b.widen - a.widen)[0] || null;
   if (formed) {
     // An arm with no bed (a road built the old way) takes the widest bed's widening, as it did before.
-    formed.arms = arms.map((arm, i) => Object.assign({}, arm, { half: arm.half + (beds[i] ? beds[i].widen : formed.widen) }));
+    formed.arms = arms.map((arm, i) => Object.assign({}, arm, { half: deckHalf(arm) + (beds[i] ? beds[i].widen : formed.widen) }));
     formed.fan = arms.length >= 2 ? fanOf(formed.arms, plane) : null;
     formed.dirt = Math.max(...beds.filter(Boolean).map((bed) => bed.dirt));
-    formed.dirtArms = arms.map((arm, i) => Object.assign({}, arm, { half: arm.half + (beds[i] ? beds[i].dirt : formed.dirt) }));
+    formed.dirtArms = arms.map((arm, i) => Object.assign({}, arm, { half: deckHalf(arm) + (beds[i] ? beds[i].dirt : formed.dirt) }));
   }
   if (terrainId) {
     // The pad clears the ground above it out to the arms' shoulders, as the roads do.

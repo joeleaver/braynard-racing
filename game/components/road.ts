@@ -18,6 +18,7 @@
 // step lower round it, and a `road_node` for the road graph. Any number of arms at any angles.
 
 import { rampOf, rampTilt, buildGore } from "./road/ramp_meet";
+import { arcCurve, rimRoll } from "./road/corner_curve";
 
 // ---- Profiles, as data -------------------------------------------------------------------------
 // deck: half its width; kerb: a flush strip beyond the deck, 0 for none; verge: flat grass beyond
@@ -896,12 +897,11 @@ const bedReach = (p, f, rolled) => bedTop(p, f, false).pop()[0] + (rolled ? ROLL
 // lower than the rim the bed's edge reads as a rounded verge instead of a hard crease (the blend only rounds the
 // skirt's foot into the ground, never the rim's convex corner). Where the ground stands higher it buries them.
 const ROLL = [[0.8, 0.1], [0.8, 0.3]];
-const ROLL_AT_END = 0.05;
 // The bed's whole outline, `bottom` metres below the curve: the bottom, up the right skirt, over the top, down the left.
 function bedSection(p, f, level, bottom) {
   const r = bedTop(p, f, level);
-  // A level end meets a junction's slab, which has no roll: the roll shrinks to a few centimetres there.
-  for (const [dx, dy] of level ? ROLL.map(([a, b]) => [a * ROLL_AT_END, b * ROLL_AT_END]) : ROLL) {
+  // A level end rolls too: it meets a junction's slab, whose corners roll alike (rimRoll).
+  for (const [dx, dy] of ROLL) {
     const [x, y] = r[r.length - 1];
     r.push([x + dx, y - dy, "grass"]);
   }
@@ -2109,60 +2109,8 @@ function shoulderSweep(run, heightAt, ground) {
   outlineOf(pts[0], pts[0].depth, -pts[0].depth).roles.forEach((role, i) => {
     if (role === "grass") faces["band " + (i + 1)] = GRASS;
   });
-  // Handles that keep the run's arcs true circles and its straights straight. A corner's points stand on
-  // straight runs and circular arcs, so each point's heading is that of the circle (or line) through it and
-  // two neighbours that it lies on: a line where there is one, else the most evenly spaced three, which lie on
-  // one arc. Catmull-Rom's heading turned the curve early where a straight met its arc, bending it tighter
-  // than the arc, and a shoulder sized for the arc folded there. Each step's handles are a circular arc's
-  // between its two headings.
-  const flat2 = (a, b) => [b[0] - a[0], b[2] - a[2]];
-  const heading = (i) => {
-    const near = [[i - 1, i, i + 1], [i, i + 1, i + 2], [i - 2, i - 1, i]].filter((t) => t[0] >= 0 && t[2] < pts.length);
-    let best = null, even = Infinity;
-    for (const t of near) {
-      const [a, b, c] = t.map((k) => pts[k].p);
-      const u = flat2(a, b), v = flat2(b, c), lu = Math.hypot(...u), lv = Math.hypot(...v);
-      const turn = (u[0] * v[1] - u[1] * v[0]) / (lu * lv);
-      if (Math.abs(turn) < 1e-3) { const w = flat2(a, c), lw = Math.hypot(...w); return [w[0] / lw, w[1] / lw]; }
-      const spread = Math.max(lu, lv) / Math.min(lu, lv);
-      if (spread < even) { even = spread; best = [a, b, c]; }
-    }
-    if (!best) { const w = flat2(pts[Math.max(0, i - 1)].p, pts[Math.min(pts.length - 1, i + 1)].p), lw = Math.hypot(...w) || 1; return [w[0] / lw, w[1] / lw]; }
-    // The circle through the three: its centre, and the heading at this point square to its radius, going
-    // the run's way.
-    const [a, b, c] = best;
-    const ax = a[0], az = a[2], bx = b[0], bz = b[2], cx = c[0], cz = c[2];
-    const d = 2 * (ax * (bz - cz) + bx * (cz - az) + cx * (az - bz));
-    const ux = ((ax * ax + az * az) * (bz - cz) + (bx * bx + bz * bz) * (cz - az) + (cx * cx + cz * cz) * (az - bz)) / d;
-    const uz = ((ax * ax + az * az) * (cx - bx) + (bx * bx + bz * bz) * (ax - cx) + (cx * cx + cz * cz) * (bx - ax)) / d;
-    const q = pts[i].p, r = [q[0] - ux, q[2] - uz], lr = Math.hypot(...r);
-    let h = [-r[1] / lr, r[0] / lr];
-    const way = flat2(a, c);
-    if (h[0] * way[0] + h[1] * way[1] < 0) h = [-h[0], -h[1]];
-    return h;
-  };
-  const heads = pts.map((_, i) => heading(i));
-  // Each point's grade: its two steps' grades, evened, so both its handles share one slope and the run has
-  // no kink up or down where the top's sectors meet.
-  const stepGrade = (i) => { const a = pts[i].p, b = pts[i + 1].p; return (b[1] - a[1]) / (Math.hypot(b[0] - a[0], b[2] - a[2]) || 1); };
-  const grades = pts.map((_, i) => {
-    const g = [i > 0 ? stepGrade(i - 1) : null, i + 1 < pts.length ? stepGrade(i) : null].filter((x) => x !== null);
-    return g.reduce((a, b) => a + b, 0) / g.length;
-  });
-  const points = pts.map(({ p: q }, i) => {
-    const handle = (j, sign) => {
-      // The step between this point and point j: a circular arc's handle along this point's heading, at its
-    // grade.
-      if (j < 0 || j >= pts.length) return [0, 0, 0];
-      const o = pts[j].p, chord = Math.hypot(o[0] - q[0], o[2] - q[2]);
-      const ha = heads[i], hb = heads[j];
-      const phi = Math.acos(Math.max(-1, Math.min(1, ha[0] * hb[0] + ha[1] * hb[1])));
-      const k = phi > 1e-6 ? (2 / 3) * Math.tan(phi / 4) / Math.sin(phi / 2) : 1 / 3;
-      const l = chord * k;
-      return [ha[0] * l * sign, grades[i] * l * sign, ha[1] * l * sign];
-    };
-    return { position: r3(q), handle_in: rh(handle(i - 1, -1)), handle_out: rh(handle(i + 1, 1)) };
-  });
+  // The run as a curve whose arcs stay true circles (corner_curve.ts).
+  const points = arcCurve(pts.map((pt) => pt.p)).points;
   if (ground) {
     // The shoulder is on the run's left: its toe stands at minus the squeezed foot.
     const least = Math.min(...pts.map((pt) => pt.depth));
@@ -2380,7 +2328,25 @@ function buildJunction(junction, object) {
     // where each bed's own dirt stops, DIRT_LIFT proud so it is the surface there: one slab all dirt read a
     // metre wider each side than the road coming into it.
     const ringOf = (wideArms, w) => round ? roundaboutOutline(wideArms, 0, outer + w, flareR - w, OVERLAP) : outlineOf(wideArms, 0, junction.radius - w, OVERLAP);
-    children.push(...laid(ringOf(formed.arms, formed.widen), formed.drop, "formation", formed.f.blend, null, formed.fan));
+    const rim = ringOf(formed.arms, formed.widen);
+    children.push(...laid(rim, formed.drop, "formation", formed.f.blend, null, formed.fan));
+    // Its rim rolls down into the ground along each corner as the beds' verges do past theirs (rimRoll), so
+    // where a bed's level end meets the slab both roll alike: no upright wall on either.
+    const groundAt = (qs) => (reach ? reach.at(qs).map((g) => (g ? g.height : null)) : qs.map(() => null));
+    // The slab's top: its sectors' (fanOf), or on a dead end, which has none, the fitted plane's, as `laid` lays it.
+    const slabTop = formed.fan ? (q) => formed.fan.H(q) - formed.drop : (q) => y - formed.drop + plane.b * q[0] + plane.c * q[2];
+    rim.corners.forEach((corner, i) => {
+      const run = corner.points.map((q) => [q[0], slabTop(q), q[2]]);
+      // A corner that meets in a point (two flares crossing) gets a roll each side of the point.
+      const parts = corner.split ? [run.slice(0, corner.split + 1), run.slice(corner.split)] : [run];
+      parts.forEach((part, k) => {
+        const roll = rimRoll(part, isFinite(corner.radius) ? 0.8 * corner.radius : Infinity, ROLL, groundAt);
+        if (!roll) return;
+        roll.shape.blend = formed.f.blend;
+        if (ground) roll.shape[JOINS] = ground;
+        children.push({ name: "formation roll " + (i + 1) + (parts.length > 1 ? "ab"[k] : ""), components: { world_shape: roll.shape, curve: roll.curve, material: { asset: GRASS } } });
+      });
+    });
     children.push(...laid(ringOf(formed.dirtArms, formed.dirt), formed.drop - DIRT_LIFT, "formation dirt", formed.f.blend, () => ({ material: { asset: KERB } }), formed.fan));
   } else if (arms.some((arm) => arm.natural)) {
     // Natural shoulders: along each corner, from one arm's mouth round to the next, a Sweep of the

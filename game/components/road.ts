@@ -861,16 +861,17 @@ function cutSection(p, natural) {
 // a skirt straight down into the ground) and each stretch has a clearance (a Subtract on the ground) just
 // under the bed's top, as high as the ground stands over it. Both melt into the Height Map by their blend,
 // and the blend makes the bank. shoulder: metres of dirt beyond the lip, falling `fall` per metre; ditch:
-// its inner slope, flat bottom and outer slope (m across) and `ditchDepth` down; skirt: how far the bed's
+// its inner slope, flat bottom and outer slope (m across) and `ditchDepth` down, at US roadside grades: a
+// recoverable 1:4 foreslope off the shoulder and a 1:3 backslope; skirt: how far the bed's
 // bottom goes below the lowest ground under it; blend / cutBlend: the fill's and the clearance's blends.
 // Until a builder can lay a surface layer (Playweft card), the tarmac stays the deck material on the bed.
 // ⚠️ road.ts is over the size limit: this section moves to its own module once component files can import
 // (Playweft PR #824).
 const FORMATION = {
-  "two-lane": { shoulder: 0.8, fall: 0.04, ditch: [0.5, 0.2, 0.4], ditchDepth: 0.3, skirt: 1, blend: 6, cutBlend: 2 },
+  "two-lane": { shoulder: 0.8, fall: 0.04, ditch: [1.2, 0.6, 0.9], ditchDepth: 0.3, skirt: 1, blend: 6, cutBlend: 2 },
   // A back lane's ditch is smaller. Its shoulder falls as far as a two-lane's (0.8 × 0.04), so where the two
   // meet at a junction their level ends stand at the same rim height as the junction's one flat formation.
-  "back lane": { shoulder: 0.8, fall: 0.04, ditch: [0.4, 0.2, 0.3], ditchDepth: 0.25, skirt: 1, blend: 6, cutBlend: 2 },
+  "back lane": { shoulder: 0.8, fall: 0.04, ditch: [1.0, 0.5, 0.75], ditchDepth: 0.25, skirt: 1, blend: 6, cutBlend: 2 },
 };
 const formationOf = (road) => (isNatural(road) && FORMATION[profileName(road.profile)]) || null;
 const FORM_FACES = { lip: KERB, shoulder: KERB, ditch: GRASS, grass: GRASS };
@@ -889,10 +890,22 @@ function bedTop(p, f, level) {
   pts.push([x + a, low, "ditch"], [x + a + b, low, "ditch"], [x + a + b + c, y, "grass"]);
   return pts;
 }
-const bedReach = (p, f) => bedTop(p, f, false).pop()[0];
+// How far the bed's top reaches past its curve, to the rim (`rolled`: on over the roll, to the skirt).
+const bedReach = (p, f, rolled) => bedTop(p, f, false).pop()[0] + (rolled ? ROLL.reduce((sum, [dx]) => sum + dx, 0) : 0);
+// Past the rim the bed rolls over into its skirt in two easing steps ([across, down] each), so where the ground is
+// lower than the rim the bed's edge reads as a rounded verge instead of a hard crease (the blend only rounds the
+// skirt's foot into the ground, never the rim's convex corner). Where the ground stands higher it buries them.
+const ROLL = [[0.8, 0.1], [0.8, 0.3]];
+const ROLL_AT_END = 0.05;
 // The bed's whole outline, `bottom` metres below the curve: the bottom, up the right skirt, over the top, down the left.
 function bedSection(p, f, level, bottom) {
-  const r = bedTop(p, f, level), X = r[r.length - 1][0];
+  const r = bedTop(p, f, level);
+  // A level end meets a junction's slab, which has no roll: the roll shrinks to a few centimetres there.
+  for (const [dx, dy] of level ? ROLL.map(([a, b]) => [a * ROLL_AT_END, b * ROLL_AT_END]) : ROLL) {
+    const [x, y] = r[r.length - 1];
+    r.push([x + dx, y - dy, "grass"]);
+  }
+  const X = r[r.length - 1][0];
   const pts = [[-X, bottom, "grass"], [X, bottom, "grass"]];
   for (let i = r.length - 1; i >= 0; i--) pts.push([r[i][0], r[i][1], i > 0 ? r[i - 1][2] : "deck"]);
   for (let i = 1; i < r.length; i++) pts.push([-r[i][0], r[i][1], i < r.length - 1 ? r[i][2] : "grass"]);
@@ -907,13 +920,14 @@ function groundAcross(ground, frames, offsets) {
 }
 // How deep a span's bed goes: its skirt below the lowest ground under its edges, in half metres.
 function bedBottom(ground, points, p, f) {
-  const X = bedReach(p, f), rows = groundAcross(ground, pointFrames(points), [-X, -X / 2, 0, X / 2, X]);
+  const X = bedReach(p, f, true), rows = groundAcross(ground, pointFrames(points), [-X, -X / 2, 0, X / 2, X]);
   const low = Math.min(-f.ditchDepth - 0.3, ...rows.flat().filter((h) => h !== null));
   return Math.floor((low - f.skirt) * 2) / 2;
 }
 // The clearance over a stretch: each point's own section, under the bed's top by CUT_BELOW, then one side from the
 // bed's rim up to just over the ground there (half metres; at least 0.5 m), reaching out 1:CUT_SLOPE of the height
-// past CLEAR_UP. A shallow one so stays no wider than the bed and fits the Lane's 6.6 m bend (the bed reaches 6.2 m).
+// past CLEAR_UP. A shallow one so stays no wider than the bed's rim. A road's bends must be wider than the bed's
+// reach with its roll (9.4 m for a two-lane): Studio refuses a sweep that folds, and names the bend.
 const CLEAR_UP = 1;
 function clearSections(ground, points, p, f) {
   const r = bedTop(p, f, false), X = r[r.length - 1][0];

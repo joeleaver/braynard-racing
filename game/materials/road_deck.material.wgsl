@@ -46,7 +46,7 @@ param warn_b: f32 = 0.0 range(0, 100);
 // the way out along its arm), half-width]; with a priority road, through_1/2 name the two arms it runs
 // between [i, j] and through_w/through_d say how it's marked [lanes out, line width, edge width, centre
 // (1 dashed, 2 solid)] and [dash, period]; a roundabout's ring is [island radius, outer radius].
-param role: f32 = 0.0 range(0, 5);    // 0 deck, 1 pad, 2 roundabout, 3 slip taper, 4 turn lane, 5 left-turn pocket
+param role: f32 = 0.0 range(0, 6);    // 0 deck, 1 pad, 2 roundabout, 3 slip taper, 4 turn lane, 5 left-turn pocket, 6 gore
 param arms: f32 = 0.0 range(0, 6);
 param mouth_1: vec4f = (0.0, 0.0, 0.0, 0.0);
 param mouth_2: vec4f = (0.0, 0.0, 0.0, 0.0);
@@ -68,6 +68,13 @@ param nose_b: vec4f = (0.0, 0.0, 0.0, 0.0);
 param taper_e: vec4f = (0.0, 1.0, 0.0, 0.0);
 param taper_w1: vec4f = (0.0, 0.0, 0.0, 0.0);
 param taper_w2: vec4f = (0.0, 0.0, 0.0, 0.0);
+// A slip's gore (role 6), the paved wedge between its ramp and the main road (components/road/ramp_meet.ts),
+// in its own u (from its start) and the main road's across: [e (where the main road's deck ends), side
+// (+1 right, -1 left), its length, 1 where its nose (the narrow end, at the mouth) is at its start, -1 at its
+// end], and its width beyond e, out to the ramp's lane edge, at eight even steps along it.
+param gore_e: vec4f = (0.0, 1.0, 0.0, 1.0);
+param gore_w1: vec4f = (0.0, 0.0, 0.0, 0.0);
+param gore_w2: vec4f = (0.0, 0.0, 0.0, 0.0);
 // A turn lane (role 4), in its road's u and across: [lane centre across, lane half-width, which way
 // traffic drives along u (+1/-1), arrow (1 ahead, 2 left, 3 right)], where its two arrows' tails are
 // [u, u, 0, 0], and its line across [u, rule, 0, 0].
@@ -307,6 +314,20 @@ fn nose(along: f32, across: f32, n: vec4<f32>, aa: f32) -> f32 {
     return max(border, fill);
 }
 
+// A gore's width beyond the main road's deck at step `i` (0 to 7) of its eight.
+fn gore_width(i: f32, w1: vec4<f32>, w2: vec4<f32>) -> f32 {
+    let a = select(w1, w2, i > 3.5);
+    let j = i - select(0.0, 4.0, i > 3.5);
+    return select(select(select(a.x, a.y, j > 0.5), a.z, j > 1.5), a.w, j > 2.5);
+}
+
+// A gore's chevrons: a V every 6 m, its point `from_nose` metres from the nose on its middle line and its
+// arms running back at 45 degrees, each stroke 0.6 m along (0.42 m across it).
+fn gore_chevrons(from_nose: f32, from_mid: f32, aa: f32) -> f32 {
+    let t = fract((from_nose - abs(from_mid)) / 6.0) * 6.0;
+    return smoothstep(-aa, aa, t) * (1.0 - smoothstep(0.6 - aa, 0.6 + aa, t));
+}
+
 // Diagonal stripes, `spacing` apart, about a third of it wide.
 fn hatched(along: f32, across: f32, spacing: f32, aa: f32) -> f32 {
     let t = fract((along + across) / spacing) * spacing;
@@ -491,7 +512,7 @@ fn surface(s: SurfaceIn) -> Surface {
     // A left-turn pocket: the double yellow moves left round the turn lane, a white line opens on its
     // right, arrows in both lanes, and the stop bar across every approach lane. q is metres across toward
     // the incoming traffic's right (it drives along u when lane.z is +1).
-    if params.role > 4.5 {
+    if params.role > 4.5 && params.role < 5.5 {
         let dir = params.lane.z;
         let q = across * dir;
         let open = params.pocket.z * clamp((along - params.pocket.x) / (params.pocket.y - params.pocket.x), 0.0, 1.0);
@@ -519,6 +540,25 @@ fn surface(s: SurfaceIn) -> Surface {
         // The stop bar (or yield teeth) across the turn lane and the through lane.
         if params.lane_line.y > 0.5 {
             paint = max(paint, way_in((params.lane_line.x - along) * dir, q, -open + lw * 1.5, open + lane_w + params.edge_width, params.lane_line.y, aa));
+        }
+    }
+
+    // A gore: a white channelizing line along the ramp's side, where the ramp's own left edge line runs, and
+    // white chevrons between, their points toward the nose (MUTCD).
+    if params.role > 5.5 {
+        let into = across * params.gore_e.y - params.gore_e.x;
+        let len = max(params.gore_e.z, 0.01);
+        let k = clamp(along / len, 0.0, 1.0) * 7.0;
+        let i = min(floor(k), 6.0);
+        let w = mix(gore_width(i, params.gore_w1, params.gore_w2), gore_width(i + 1.0, params.gore_w1, params.gore_w2), k - i);
+        paint = max(paint, stroke(into - w, 0.1, aa_x));
+        let from_nose = select(len - along, along, params.gore_e.w > 0.0);
+        // Whole chevrons only, clear of its wide end, where it turns down into its grass bank: a V's arms
+        // trail back from its point by up to half the width, its stroke 0.6 m along.
+        let from_mid = into - w * 0.5;
+        let point = from_nose - abs(from_mid) - fract((from_nose - abs(from_mid)) / 6.0) * 6.0;
+        if into > 0.35 && into < w - 0.3 && point + 0.6 + w * 0.5 < len - 0.5 {
+            paint = max(paint, gore_chevrons(from_nose, from_mid, aa));
         }
     }
 

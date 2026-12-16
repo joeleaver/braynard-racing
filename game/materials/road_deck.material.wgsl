@@ -148,8 +148,10 @@ fn mouth_of(k: i32) -> vec4<f32> {
 
 // The priority road carried across a pad, from mouth i to mouth j as a curve leaving each mouth along its
 // arm: the paint of its centre line and edge lines at `p`, the edges broken where a side road joins.
-// White (x) and yellow (y) paint: the centre line is yellow, the edges white.
-fn through(p: vec2<f32>, pair: vec4<f32>, aa: f32) -> vec2<f32> {
+// White (x) and yellow (y) paint: the centre line is yellow, the edges white. `dp` is how `p` changes
+// from one pixel to the next (dpdx in xy, dpdy in zw): each line is softened across its own edge, and a
+// dash's ends along the curve, so far off the lines don't smear sideways into a blur.
+fn through(p: vec2<f32>, pair: vec4<f32>, dp: vec4<f32>) -> vec2<f32> {
     let i = i32(pair.x + 0.5);
     let j = i32(pair.y + 0.5);
     if i < 1 || j < 1 { return vec2<f32>(0.0, 0.0); }
@@ -167,6 +169,7 @@ fn through(p: vec2<f32>, pair: vec4<f32>, aa: f32) -> vec2<f32> {
     var side = 0.0;
     var along = 0.0;
     var run = 0.0;
+    var dir = ui;
     var prev = c0;
     for (var n = 1; n <= 16; n = n + 1) {
         let t = f32(n) / 16.0;
@@ -181,17 +184,21 @@ fn through(p: vec2<f32>, pair: vec4<f32>, aa: f32) -> vec2<f32> {
             best = d;
             side = sign(seg.x * (p.y - prev.y) - seg.y * (p.x - prev.x)) * d;
             along = run + len * f;
+            dir = seg / len;
         }
         run = run + len;
         prev = q;
     }
+    let nrm = vec2<f32>(-dir.y, dir.x);
+    let aa = (abs(dot(nrm, dp.xy)) + abs(dot(nrm, dp.zw))) * 0.75 + 0.002;
+    let aa_a = (abs(dot(dir, dp.xy)) + abs(dot(dir, dp.zw))) * 0.75 + 0.002;
     var paint = 0.0;
     var centre = 0.0;
     let lines = params.through_w;
     if lines.w >= 1.5 {
         centre = max(stroke(side - lines.y, lines.y * 0.5, aa), stroke(side + lines.y, lines.y * 0.5, aa));
     } else if lines.w >= 0.5 {
-        centre = stroke(side, lines.y * 0.5, aa) * dashed(along, params.through_d.x, params.through_d.y, aa);
+        centre = stroke(side, lines.y * 0.5, aa) * dashed(along, params.through_d.x, params.through_d.y, aa_a);
     }
     if lines.z > 0.0 {
         var edge = stroke(abs(side) - lines.x, lines.z * 0.5, aa);
@@ -204,7 +211,7 @@ fn through(p: vec2<f32>, pair: vec4<f32>, aa: f32) -> vec2<f32> {
             let lk = vec2<f32>(-uk.y, uk.x);
             let rel = p - mk.xy;
             if abs(dot(rel, lk)) < mk.w + 0.5 && dot(rel, uk) < 0.0 {
-                edge = edge * dashed(along, 1.0, 2.0, aa);
+                edge = edge * dashed(along, 1.0, 2.0, aa_a);
             }
         }
         paint = max(paint, edge);
@@ -319,6 +326,8 @@ fn surface(s: SurfaceIn) -> Surface {
     let aa_x = fwidth(across) * 0.75 + 0.002;
     let aa_y = fwidth(along) * 0.75 + 0.002;
     let aa = max(aa_x, aa_y);
+    // How the pad's own x and z (see below) change from one pixel to the next, for its through lines.
+    let dp = vec4<f32>(dpdx(s.uv.x), -dpdx(s.uv.y), dpdy(s.uv.x), -dpdy(s.uv.y));
 
     // Grey-box tarmac: broad blotches and a fine speckle, both from where it is in the world.
     let blotch = vnoise(s.world.xz * 0.07);
@@ -433,8 +442,8 @@ fn surface(s: SurfaceIn) -> Surface {
         // In the junction builder's own x and z (the mouths' terms): a top face's v runs against z.
         let p = vec2<f32>(s.uv.x, -s.uv.y);
         if params.role < 1.5 {
-            let t1 = through(p, params.through_1, aa);
-            let t2 = through(p, params.through_2, aa);
+            let t1 = through(p, params.through_1, dp);
+            let t2 = through(p, params.through_2, dp);
             paint = max(paint, max(t1.x, t2.x));
             ypaint = max(ypaint, max(t1.y, t2.y));
         } else {

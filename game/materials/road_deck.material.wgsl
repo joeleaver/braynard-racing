@@ -312,7 +312,13 @@ fn surface(s: SurfaceIn) -> Surface {
     let along = s.uv.x;
     let across = -s.uv.y;
     let side = abs(across);
-    let aa = max(fwidth(across), fwidth(along)) * 0.75 + 0.002;
+    // Soft over a pixel. A line running along the road is softened by how fast `across` changes on
+    // screen, and a dash's ends by how fast `along` does: far ahead `along` races by, and softening
+    // the lines by it as well smeared them sideways into a blur. Marks drawn in both directions
+    // (arrows, teeth, hatching) take the larger.
+    let aa_x = fwidth(across) * 0.75 + 0.002;
+    let aa_y = fwidth(along) * 0.75 + 0.002;
+    let aa = max(aa_x, aa_y);
 
     // Grey-box tarmac: broad blotches and a fine speckle, both from where it is in the world.
     let blotch = vnoise(s.world.xz * 0.07);
@@ -383,13 +389,13 @@ fn surface(s: SurfaceIn) -> Surface {
     if !own_lanes {
     } else if params.median <= 0.0 {
         if params.centre >= 1.5 || (warning && params.centre >= 0.5) {
-            ypaint = max(ypaint, max(stroke(across - lw, lw * 0.5, aa), stroke(across + lw, lw * 0.5, aa)));
+            ypaint = max(ypaint, max(stroke(across - lw, lw * 0.5, aa_x), stroke(across + lw, lw * 0.5, aa_x)));
         } else if params.centre >= 0.5 {
-            ypaint = max(ypaint, stroke(across, lw * 0.5, aa) * dashed(along + params.phase, params.dash, params.period, aa));
+            ypaint = max(ypaint, stroke(across, lw * 0.5, aa_x) * dashed(along + params.phase, params.dash, params.period, aa_y));
         }
     } else {
         // A divided road: each carriageway's left edge, by the median, is yellow, and so is its hatching.
-        ypaint = max(ypaint, stroke(side - params.median, params.edge_width * 0.5, aa));
+        ypaint = max(ypaint, stroke(side - params.median, params.edge_width * 0.5, aa_x));
         if params.hatch > 0.0 && side < params.median {
             ypaint = max(ypaint, hatched(along + params.phase, side, params.hatch, aa));
         }
@@ -397,15 +403,15 @@ fn surface(s: SurfaceIn) -> Surface {
     // Lane lines between the lanes each way.
     for (var k = 1.0; own_lanes && k < params.lanes; k = k + 1.0) {
         let at = params.median + k * params.lane_width;
-        paint = max(paint, stroke(side - at, params.line_width * 0.5, aa) * dashed(along + params.phase, params.lane_dash, params.period, aa));
+        paint = max(paint, stroke(side - at, params.line_width * 0.5, aa_x) * dashed(along + params.phase, params.lane_dash, params.period, aa_y));
     }
     // The edge line where the lanes end, and the hard shoulder beyond it.
     if own_lanes && params.edge_width > 0.0 && lanes_out < params.half_width {
-        var edge_line = stroke(side - lanes_out, params.edge_width * 0.5, aa);
+        var edge_line = stroke(side - lanes_out, params.edge_width * 0.5, aa_x);
         // Beside a slip: a wide dotted line, 0.9 m on in every 3.6 m (white either side).
         let slip_by = params.role < 0.5 && (by_slip(along, across, params.edge_gap) || by_slip(along, across, params.edge_gap_2));
         if slip_by {
-            edge_line = stroke(side - lanes_out, 0.1, aa) * dashed(along + params.phase, 0.9, 3.6, aa);
+            edge_line = stroke(side - lanes_out, 0.1, aa_x) * dashed(along + params.phase, 0.9, 3.6, aa_y);
         }
         // A one-way road's left edge (driving along u, its left is -across) is yellow.
         if params.one_way > 0.5 && across < 0.0 && !slip_by { ypaint = max(ypaint, edge_line); }
@@ -481,14 +487,17 @@ fn surface(s: SurfaceIn) -> Surface {
         let q = across * dir;
         let open = params.pocket.z * clamp((along - params.pocket.x) / (params.pocket.y - params.pocket.x), 0.0, 1.0);
         let lane_w = params.lane.y;
+        // Where `open` ramps, the lines run slantwise: soften them by `along`'s change times the slant too.
+        let ramping = along > params.pocket.x && along < params.pocket.y;
+        let aa_q = aa_x + select(0.0, abs(params.pocket.z / (params.pocket.y - params.pocket.x)) * aa_y, ramping);
         // The double yellow, on the turn lane's left.
-        ypaint = max(ypaint, max(stroke(q + open - lw, lw * 0.5, aa), stroke(q + open + lw, lw * 0.5, aa)));
+        ypaint = max(ypaint, max(stroke(q + open - lw, lw * 0.5, aa_q), stroke(q + open + lw, lw * 0.5, aa_q)));
         // The white line between the turn lane and the through lane: solid over the last 30 m, dashed before.
         let near_line = abs(along - params.lane_line.x) < 30.0;
-        let lane_line = stroke(q - open, lw * 0.5, aa) * select(dashed(along, params.dash * 0.5, params.period * 0.5, aa), 1.0, near_line);
+        let lane_line = stroke(q - open, lw * 0.5, aa_q) * select(dashed(along, params.dash * 0.5, params.period * 0.5, aa_y), 1.0, near_line);
         paint = max(paint, lane_line * smoothstep(0.3, 0.6, open));
         // Edge lines, both sides.
-        paint = max(paint, stroke(abs(q) - (open + lane_w), params.edge_width * 0.5, aa));
+        paint = max(paint, stroke(abs(q) - (open + lane_w), params.edge_width * 0.5, aa_q));
         // Arrows: left in the turn lane, ahead in the through lane (x forward, y to the traffic's left).
         if params.arrows.x > 0.0 && open > params.pocket.z * 0.9 {
             for (var n = 0; n < 2; n = n + 1) {

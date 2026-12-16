@@ -4,7 +4,7 @@
 // Design: Pimble, Braynard Racing/Design → "The map".
 export const SHEET = {
   image: "Map: Home Farm",
-  x0: -1200,
+  x0: -800,
   z0: -800,
   size: 2000,
 };

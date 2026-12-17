@@ -18,6 +18,8 @@
 //   python3 tools/sign_faces.py --keys workspace/signs/faces "<key>" ...
 // then import the PNG into the library's Signs folder, make a material on sign_face.material.wgsl with
 // its corner and size (flip_v for the shaped boards), and add a row here.
+import { besideRoad, followedFields, nameItHere, roadAsBuilt } from "./road/as_built";
+import { within } from "./road/curves";
 
 // ---- Materials -----------------------------------------------------------------------------------
 const GALV = "01M7GDYVMA45G1HQY2B8SNNX92";        // galvanised posts and board backs
@@ -304,6 +306,9 @@ const norm2 = (x, z) => { const l = Math.hypot(x, z) || 1; return [x / l, z / l]
 // The driver's left, driving along d (x, z), with y up.
 const leftOf = (d) => [d[1], -d[0]];
 
+// The side of the road (+1 its right, as its curve runs) that is the driver's, driving `way` along it (+1 forwards).
+const driverSide = (drive, way) => (drive === "right" ? way : -way);
+
 // Place one sign's parts: at `at`, its face turned to `yaw` degrees.
 function placeSign(out, prefix, values, at, yaw) {
   const s = Object.assign({ size: 1, height: 0, span: 16 }, values);
@@ -365,23 +370,14 @@ function laneEdge(object, arm, out, drive) {
 // along the road it is. A road ending inside gives one arm, a road running through gives two.
 function armsOf(path, mouth) {
   const arms = [];
-  const dist = (d) => { const q = path.at(d).position; return Math.hypot(q[0], q[2]); };
-  const step = 1;
-  let prev = dist(0);
-  for (let d = step; d <= path.length + 1e-6; d += step) {
-    const dd = Math.min(d, path.length);
-    const cur = dist(dd);
-    const outside = (r) => r >= mouth;
-    if (outside(prev) !== outside(cur)) {
-      let a = dd - step, b = dd;
-      for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (outside(dist(a)) !== outside(dist(m))) b = m; else a = m; }
-      const at = (a + b) / 2;
-      const f = path.at(at);
-      // Out of the junction: along the road if it's leaving the circle here, against it if entering.
-      const sign = cur > prev ? 1 : -1;
-      arms.push({ at, position: f.position, out: norm2(f.along[0] * sign, f.along[2] * sign), sign });
-    }
-    prev = cur;
+  const arm = (at, sign) => {
+    const f = path.at(at);
+    // Out of the junction: along the road if it's leaving the circle here, against it if entering.
+    arms.push({ at, position: f.position, out: norm2(f.along[0] * sign, f.along[2] * sign), sign });
+  };
+  for (const [from, to] of within(path, [0, 0, 0], mouth)) {
+    if (from > 0.01) arm(from, -1);
+    if (to < path.length - 0.01) arm(to, 1);
   }
   return arms;
 }
@@ -394,6 +390,8 @@ const PLAN_FIELDS = {
   mouth: pw.float(0, { unit: "m", range: [0, 100], doc: "How far from the centre the roads stop; 0 takes the junction's (12 if it has none)." }),
   line: pw.float(1, { unit: "m", range: [0, 20], doc: "How far out from the mouth the stop or give-way line is." }),
   control: pw.oneOf("junction's", ...CONTROLS, { doc: "Who goes; \"junction's\" reads the junction's own control field." }),
+  terrain: pw.object({ doc: "The Height Map the junction is laid over: name the same one here, so the signs stand where its roads ease onto it." }),
+  ...followedFields("Another junction one of these roads meets (the road's junction_1…): name each of them here, so the signs near it stand on the road as it is built."),
   fingerpost: pw.onOff(true, { doc: "A guide sign on the approach (green, one line per road, with arrows), US style. (Named for the British fingerpost it replaced.)" }),
   advance: pw.onOff(true, { doc: "Warning diamonds ahead of the junction on fast roads: Stop ahead, Yield ahead, Signal ahead." }),
 };
@@ -423,13 +421,14 @@ function planJunction(values, object) {
   // its own roads' ids from its refs. With none named, every arm gives way, as the junction has it.
   const through = [j.priority, j.priority_2].filter((id) => typeof id === "string" && id);
   const arms = [];
+  // The signs stand along the roads as they are built, eased onto this junction and any other near by.
   for (let i = 1; i <= 6; i++) {
     const ref = object.refs && object.refs["arm_" + i];
     if (!ref || !ref.components.curve) continue;
-    const path = pw.curve.path(ref.components.curve, ref.matrix);
+    const built = roadAsBuilt(object, ref, values.terrain, nameItHere("sign plan")), { path } = built;
     const found = armsOf(path, mouth);
     // A road through the junction is two arms; they share its place and rule.
-    for (const a of found) arms.push(Object.assign(a, { index: i, id: ref.id, path, road: ref.components.road, name: ref.name }));
+    for (const a of found) arms.push(Object.assign(a, { index: i, id: ref.id, built, path, road: ref.components.road, name: ref.name }));
   }
   // Numbered as the junction numbers its arms (and its road_arm children): by the angle of the mouth
   // point, atan2(z, x), smallest first, from 1.
@@ -458,23 +457,20 @@ function planJunction(values, object) {
     const warn = rule === "stop" ? "stop ahead" : rule === "give way" ? "yield ahead" : rule === "lights" ? "signal ahead" : "";
     const advAt = offBridge(a, lineAt + a.sign * 60, lineAt);
     if (warn && plan.advance && fastRoad(a.road) && advAt > 0 && advAt < a.path.length) {
-      const f = a.path.at(advAt);
+      const { f, at } = besideRoad(a.built, advAt, driverSide(plan.drive, -a.sign) * offAt(advAt));
       const tw = norm2(-f.along[0] * a.sign, -f.along[2] * a.sign);
-      const sd = plan.drive === "right" ? leftOf(tw).map((v) => -v) : leftOf(tw);
-      const q = f.position;
       missing.push(...placeSign(out, "arm " + a.n + " " + warn.replace(/ /g, "-"), { family: "warning", picto: warn },
-        [q[0] + sd[0] * offAt(advAt), q[1], q[2] + sd[1] * offAt(advAt)], facing(tw, plan.drive)));
+        at, facing(tw, plan.drive)));
     }
     if (rule !== "stop" && rule !== "give way") continue;
     const toward = [-a.out[0], -a.out[1]];               // the way its traffic drives in
-    const side = plan.drive === "right" ? leftOf(toward).map((v) => -v) : leftOf(toward);
     const yaw = facing(toward, plan.drive);
     // At the line: `line` metres out from the mouth, along the road. A US yield, not a British give way.
-    const p = a.path.at(Math.max(0, Math.min(a.path.length, lineAt))).position;
+    const { at } = besideRoad(a.built, Math.max(0, Math.min(a.path.length, lineAt)), driverSide(plan.drive, -a.sign) * offAt(lineAt));
     const family = rule === "give way" ? "yield" : "stop";
     const values = { family };
     if (family === "stop" && allWay) values.plate = "ALL WAY";
-    missing.push(...placeSign(out, "arm " + a.n + " " + family, values, [p[0] + side[0] * offAt(lineAt), p[1], p[2] + side[1] * offAt(lineAt)], yaw));
+    missing.push(...placeSign(out, "arm " + a.n + " " + family, values, at, yaw));
   }
 
   // The guide sign (US): on the approach of the first minor arm (or arm 1), on its traffic's side, 30 m
@@ -502,15 +498,13 @@ function planJunction(values, object) {
       const lineAt = reader.at + reader.sign * plan.line;
       const at = offBridge(reader, lineAt + reader.sign * 30, lineAt);
       if (at > 0 && at < reader.path.length) {
-        const f = reader.path.at(at);
-        const tw = norm2(-f.along[0] * reader.sign, -f.along[2] * reader.sign);
-        const sd = plan.drive === "right" ? leftOf(tw).map((v) => -v) : leftOf(tw);
         const [hw, verge] = edgeOf(reader.road);
         const off = hw + verge + 1.6 + laneEdge(object, reader, Math.abs(at - reader.at), plan.drive);
-        const q = f.position;
+        const { f, at: place } = besideRoad(reader.built, at, driverSide(plan.drive, -reader.sign) * off);
+        const tw = norm2(-f.along[0] * reader.sign, -f.along[2] * reader.sign);
         const values = { family: "guide" };
         lines.slice(0, 3).forEach((l, k) => { values["line_" + (k + 1)] = l.text; });
-        missing.push(...placeSign(out, "guide", values, [q[0] + sd[0] * off, q[1], q[2] + sd[1] * off], facing(tw, plan.drive)));
+        missing.push(...placeSign(out, "guide", values, place, facing(tw, plan.drive)));
       }
     }
   }
@@ -546,6 +540,7 @@ const ROAD_SIGN_FIELDS = {
   grip: pw.float(3.5, { unit: "m/s²", range: [0.5, 10], doc: "The sideways pull a bend at speed may ask for before it's warned: a bend of radius under speed² / grip." }),
   ahead: pw.float(6, { unit: "s", range: [1, 15], doc: "How many seconds at speed before the hazard its warning stands (5–7 on lanes)." }),
   bends: pw.onOff(true, { doc: "Warn of tight bends." }),
+  terrain: pw.object({ doc: "The road's own terrain (its Height Map), where it meets a junction: the signs stand where the road eases onto it." }),
 };
 for (let i = 1; i <= 3; i++) {
   ROAD_SIGN_FIELDS["hazard_" + i] = pw.oneOf(...HAZARDS, { group: "Hazards", doc: "Something on the road to warn of." });
@@ -579,7 +574,9 @@ function planRoad(values, object) {
   const out = [], missing = [];
   const curve = object.components.curve;
   if (!curve || !curve.points || curve.points.length < 2) return { children: out, missing };
-  const path = pw.curve.path(curve);
+  // Along the road as it is built: its junctions are seen here because they name it as an arm.
+  const built = roadAsBuilt(object, { id: object.id, name: object.name, components: object.components }, values.terrain, (field, road) => "\"" + road + "\" meets a junction, its " + field + ", that doesn't name the road back: name the road there as one of its arms, or clear the junction on the road if it is gone.");
+  const { path } = built;
   const [hw, verge] = edgeOf(object.components.road);
   const off = hw + verge * 0.7;
   const lead = rs.speed * rs.ahead;
@@ -602,13 +599,11 @@ function planRoad(values, object) {
   for (const hz of hazards) {
     const d = hz.at - hz.dir * lead;
     if (d < 0 || d > path.length) continue;
-    const f = path.at(d);
+    const { f, at } = besideRoad(built, d, driverSide(rs.drive, hz.dir) * off);
     const toward = norm2(f.along[0] * hz.dir, f.along[2] * hz.dir);
-    const side = rs.drive === "right" ? leftOf(toward).map((v) => -v) : leftOf(toward);
-    const p = f.position;
     n++;
     missing.push(...placeSign(out, "warning " + n + " " + hz.label + (hz.dir > 0 ? " fwd" : " back"), hz.values,
-      [p[0] + side[0] * off, p[1], p[2] + side[1] * off], facing(toward, rs.drive)));
+      at, facing(toward, rs.drive)));
   }
   return { children: out, missing };
 }

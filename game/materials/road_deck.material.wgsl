@@ -96,8 +96,10 @@ param ahead: vec4f = (0.0, 0.0, 0.0, 0.0);
 param ahead_2: vec4f = (0.0, 0.0, 0.0, 0.0);
 // A deck span: how far along its road it starts (metres), so its dashes and hatching keep the road's count.
 param phase: f32 = 0.0 range(0, 100000);
-// Wear: how strongly the wheel tracks, braking grime, dirty edges and patches show (0 none, 1 full).
-param wear: f32 = 1.0 range(0, 2);
+// Wear: how strongly the wheel tracks, braking grime, dirty edges and patches show (0 none, 1 full). Off: each piece
+// of road wears by its own measure, so it broke at every joint. It comes back as one layer painted over the joined
+// road, once a builder can lay a surface layer along a curve (Playweft card).
+param wear: f32 = 0.0 range(0, 2);
 
 fn hash2(p: vec2<f32>) -> f32 {
     let q = fract(p * vec2<f32>(0.1031, 0.1030));

@@ -1,0 +1,229 @@
+// Working with a curve's own Bezier spans: measuring them, cutting them exactly, and finding where a curve crosses a
+// junction's circle. Shared by the road builders (components/road.ts), the junction table (junction_table.ts) and the
+// signs (components/road_sign.ts). A helper, not a component file, since a helper can't import one.
+
+// ---- The curve, measured as the engine measures it (32 straight steps per Bezier span) ----------
+export const STEPS = 32;
+// A cut this close to one of the author's curve points is made at the point (`piece`): a millimetre, the
+// precision a curve is written to anyway, so a cut leaves no sliver shorter than that beside a point.
+const SNAP = 0.001;
+// How gently rounding may bend a short part of a span (`piece`): its curve, written out, bends no tighter
+// than this radius (m) where rounding alone made it bend. Far wider than any outline reaches, so a Sweep
+// never folds on a bend that rounding made.
+const BEND_KEEP = 1000;
+
+export const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+export const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+export const scaled = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+export const len = (a) => Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const r3 = (a) => [Math.round(a[0] * 1000) / 1000, Math.round(a[1] * 1000) / 1000, Math.round(a[2] * 1000) / 1000];
+// A point rounded to `places` decimals.
+export const rd = (a, places) => { const k = 10 ** places; return [Math.round(a[0] * k) / k, Math.round(a[1] * k) / k, Math.round(a[2] * k) / k]; };
+// A curve handle rounded so its heading is kept: to the millimetre, but under a metre long to the micrometre,
+// and never coarser than `places` decimals (a short part's own, `fine`).
+const rh = (a, places = 3) => rd(a, Math.max(places, Math.hypot(a[0], a[1], a[2]) >= 1 ? 3 : 6));
+
+// How many decimals a part of a span with chord `c` metres needs (a millimetre's three at least). Moving
+// an end or a handle of a Bezier by `e` bends it by about 6e/c² (its second derivative over its chord
+// squared), and rounding to a step moves each by up to half of it on every axis, so the step is kept
+// under c²/(6 BEND_KEEP). A cut a few centimetres from one of the author's points leaves such a short
+// part: rounded to the millimetre it bent at a metre's radius and its Sweep folded (Home Farm's Lane,
+// 2026-12-12); kept to its own precision it is exactly the author's curve there.
+export function fine(c) {
+  let places = 3;
+  while (places < 12 && 10 ** -places > c * c / (6 * BEND_KEEP)) places++;
+  return places;
+}
+
+export function bezier(c, u) {
+  const v = 1 - u;
+  return add(add(scaled(c[0], v * v * v), scaled(c[1], 3 * v * v * u)), add(scaled(c[2], 3 * v * u * u), scaled(c[3], u * u * u)));
+}
+
+// The four weights `bezier` gives a span's points at each of those steps, the same for every span.
+const WEIGHTS = Array.from({ length: STEPS }, (_, i) => {
+  const u = (i + 1) / STEPS, v = 1 - u;
+  return [v * v * v, 3 * v * v * u, 3 * v * u * u, u * u * u];
+});
+
+// Written out, with no call per step but the root: a build may only do so much work (2,000,000 steps, every call
+// counted), and a long road has thousands of these.
+export function measure(curve) {
+  const pts = curve.points;
+  const n = pts.length;
+  const joins = n < 2 ? 0 : curve.closed ? n : n - 1;
+  const spans = [], lengths = [];
+  let total = 0;
+  for (let i = 0; i < joins; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    const c = [a.position, add(a.position, a.handle_out || [0, 0, 0]), add(b.position, b.handle_in || [0, 0, 0]), b.position];
+    spans.push(c);
+    const [[ax, ay, az], [bx, by, bz], [cx, cy, cz], [dx, dy, dz]] = c;
+    let x = ax, y = ay, z = az;
+    for (let s = 0; s < STEPS; s++) {
+      const w = WEIGHTS[s], w0 = w[0], w1 = w[1], w2 = w[2], w3 = w[3];
+      const tx = ax * w0 + bx * w1 + (cx * w2 + dx * w3), ty = ay * w0 + by * w1 + (cy * w2 + dy * w3), tz = az * w0 + bz * w1 + (cz * w2 + dz * w3);
+      const ex = tx - x, ey = ty - y, ez = tz - z;
+      total += Math.sqrt(ex * ex + ey * ey + ez * ez);
+      lengths[lengths.length] = total;
+      x = tx; y = ty; z = tz;
+    }
+  }
+  return { spans, lengths, total };
+}
+
+// Which Bezier span `d` metres along lands in, and how far along it (0 to 1).
+function locate(m, d) {
+  const n = m.lengths.length;
+  if (d <= 0) return [0, 0];
+  if (d >= m.total) return [m.spans.length - 1, 1];
+  let lo = 0, hi = n;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (m.lengths[mid] < d) lo = mid + 1;
+    else hi = mid;
+  }
+  const step = Math.min(lo, n - 1);
+  const start = step === 0 ? 0 : m.lengths[step - 1];
+  const long = m.lengths[step] - start;
+  const within = long > 0 ? (d - start) / long : 0;
+  return [Math.floor(step / STEPS), (step % STEPS) / STEPS + within / STEPS];
+}
+
+// A Bezier span cut at `u`: the part before and the part after (de Casteljau, so the joint keeps one
+// tangent on both sides).
+export function split(c, u) {
+  const a = lerp(c[0], c[1], u), b = lerp(c[1], c[2], u), e = lerp(c[2], c[3], u);
+  const ab = lerp(a, b, u), be = lerp(b, e, u);
+  const p = lerp(ab, be, u);
+  return [[c[0], a, ab, p], [p, be, e, c[3]]];
+}
+
+// The same curve with its Bezier spans cut (de Casteljau, so its shape is unchanged) until none is
+// longer than about `every` metres: points for a loft's sections to stand on.
+export function finer(points, every) {
+  const out = [{ ...points[0] }];
+  for (let k = 1; k < points.length; k++) {
+    const a = points[k - 1], b = points[k];
+    let c = [a.position, add(a.position, a.handle_out), add(b.position, b.handle_in), b.position];
+    const long = Math.hypot(...sub(c[1], c[0])) + Math.hypot(...sub(c[2], c[1])) + Math.hypot(...sub(c[3], c[2]));
+    const n = Math.max(1, Math.ceil(long / every));
+    for (let i = 0; i < n - 1; i++) {
+      const [before, after] = split(c, 1 / (n - i));
+      out[out.length - 1].handle_out = rh(sub(before[1], before[0]));
+      out.push({ position: r3(before[3]), handle_in: rh(sub(before[2], before[3])), handle_out: [0, 0, 0] });
+      c = after;
+    }
+    // A short part (`piece`) keeps the decimals it was written with.
+    const places = fine(len(sub(c[3], c[0])));
+    out[out.length - 1].handle_out = rh(sub(c[1], c[0]), places);
+    out.push({ ...b, handle_in: rh(sub(c[2], c[3]), places) });
+  }
+  return out;
+}
+
+// The curve from `d0` to `d1` metres along, as a curve's points: the author's own Bezier spans, cut
+// exactly (de Casteljau), so every part bends as the author's curve does there. A cut within SNAP of one
+// of the author's points is made at the point, and the ends and handles of a short part keep the
+// decimals it needs (`fine`), so rounding cannot bend it.
+export function piece(m, d0, d1) {
+  // Where `d` falls, as [span, along it], moved onto the author's point when it is within SNAP of one
+  // (measured straight: beside a short handle the curve creeps, and a cut a few millimetres along it
+  // can stand micrometres from the point).
+  const snapped = (d) => {
+    const [i, u] = locate(m, d), c = m.spans[i], at = bezier(c, u);
+    return len(sub(at, c[0])) < SNAP ? [i, 0] : len(sub(c[3], at)) < SNAP ? [i, 1] : [i, u];
+  };
+  let [i0, u0] = snapped(d0);
+  let [i1, u1] = snapped(d1);
+  // A piece that lies within SNAP of one point would snap to nothing there: it is cut where asked.
+  if (i1 + u1 <= i0 + u0) { [i0, u0] = locate(m, d0); [i1, u1] = locate(m, d1); }
+  if (u0 >= 1 && i0 < i1) { i0++; u0 = 0; }
+  if (u1 <= 0 && i1 > i0) { i1--; u1 = 1; }
+  const parts = [];
+  if (i0 === i1) {
+    const after = split(m.spans[i0], u0)[1];
+    parts.push(split(after, u0 < 1 ? (u1 - u0) / (1 - u0) : 1)[0]);
+  } else {
+    parts.push(split(m.spans[i0], u0)[1]);
+    for (let i = i0 + 1; i < i1; i++) parts.push(m.spans[i]);
+    parts.push(split(m.spans[i1], u1)[0]);
+  }
+  const places = parts.map((c) => fine(len(sub(c[3], c[0]))));
+  const points = [];
+  for (let k = 0; k <= parts.length; k++) {
+    const before = parts[k - 1], next = parts[k];
+    const at = next ? next[0] : before[3];
+    const hin = before ? sub(before[2], before[3]) : scaled(sub(next[1], next[0]), -1);
+    const hout = next ? sub(next[1], next[0]) : scaled(hin, -1);
+    const p = Math.max(before ? places[k - 1] : 3, next ? places[k] : 3);
+    points.push({ position: rd(at, p), handle_in: rh(hin, p), handle_out: rh(hout, p) });
+  }
+  return points;
+}
+
+// Where a road passes within `mouth` metres (flat) of `centre`: the stretches, in metres along, as
+// [enter, leave]. A road that starts or ends inside gives a stretch from 0 or to its length.
+export function within(path, centre, mouth) {
+  const off = (d) => { const q = path.at(d).position; return Math.hypot(q[0] - centre[0], q[2] - centre[2]) - mouth; };
+  const edge = (a, b) => {                       // off(a) and off(b) differ in sign
+    let fa = off(a);
+    for (let i = 0; i < 24; i++) {
+      const m = (a + b) / 2, fm = off(m);
+      if ((fm < 0) === (fa < 0)) { a = m; fa = fm; } else b = m;
+    }
+    return (a + b) / 2;
+  };
+  // Walk the curve; far from the circle, jump ahead by most of the distance still to go (the curve can't
+  // come closer faster than it runs), so a long road costs a few dozen samples, not one a metre. A
+  // builder has a fixed budget of work, and a metre at a time along a 2 km road with two junctions
+  // ran it out.
+  const out = [];
+  let o = off(0);
+  let start = o < 0 ? 0 : null;
+  let prevD = 0, prevIn = o < 0;
+  for (;;) {
+    const dd = Math.min(prevD + Math.max(1, Math.abs(o) * 0.8), path.length);
+    o = off(dd);
+    const isIn = o < 0;
+    if (isIn !== prevIn) {
+      const e = edge(prevD, dd);
+      if (isIn) start = e; else { out.push([start, e]); start = null; }
+    }
+    prevD = dd; prevIn = isIn;
+    if (dd >= path.length) break;
+  }
+  if (start !== null) out.push([start, path.length]);
+  return out;
+}
+
+// How far along their road the points of one piece of it stand, from d0 to d1: by the chords between them, scaled to
+// the piece. Looking each up on the road's curve costs a builder's time budget once there are this many.
+export function alongOf(points, d0, d1) {
+  const at = [0];
+  for (let i = 1; i < points.length; i++) at.push(at[i - 1] + len(sub(points[i].position, points[i - 1].position)));
+  const total = at[at.length - 1] || 1;
+  return at.map((a) => d0 + (d1 - d0) * a / total);
+}
+
+// A curve's points carried through a matrix (twelve numbers, as object.refs gives), into the builder's space.
+export function throughMatrix(curve, m) {
+  const at = (p) => [m[0] * p[0] + m[3] * p[1] + m[6] * p[2] + m[9], m[1] * p[0] + m[4] * p[1] + m[7] * p[2] + m[10], m[2] * p[0] + m[5] * p[1] + m[8] * p[2] + m[11]];
+  const dir = (v) => [m[0] * v[0] + m[3] * v[1] + m[6] * v[2], m[1] * v[0] + m[4] * v[1] + m[7] * v[2], m[2] * v[0] + m[5] * v[1] + m[8] * v[2]];
+  return {
+    closed: curve.closed,
+    points: curve.points.map((q) => ({ position: at(q.position), handle_in: dir(q.handle_in || [0, 0, 0]), handle_out: dir(q.handle_out || [0, 0, 0]) })),
+  };
+}
+
+// How far along a measured curve the point nearest `q` is, between d0 and d1.
+export function nearestAlong(m, q, d0, d1) {
+  const path = { at: (d) => { const [i, u] = locate(m, d); return bezier(m.spans[i], u); } };
+  let best = d0, bestD = Infinity;
+  for (let d = d0; d <= d1; d += 0.5) {
+    const p = path.at(d), e = Math.hypot(p[0] - q[0], p[2] - q[2]);
+    if (e < bestD) { bestD = e; best = d; }
+  }
+  return best;
+}

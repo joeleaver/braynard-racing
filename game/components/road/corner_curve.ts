@@ -44,7 +44,7 @@ export function arcCurve(ps) {
   };
   const heads = pts.map((_, i) => heading(i));
   // Each point's grade: its two steps' grades, evened, so both its handles share one slope and the run has
-  // no kink up or down where the top's sectors meet.
+  // no kink up or down.
   const stepGrade = (i) => { const a = pts[i].p, b = pts[i + 1].p; return (b[1] - a[1]) / (Math.hypot(b[0] - a[0], b[2] - a[2]) || 1); };
   const grades = pts.map((_, i) => {
     const g = [i > 0 ? stepGrade(i - 1) : null, i + 1 < pts.length ? stepGrade(i) : null].filter((x) => x !== null);

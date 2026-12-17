@@ -1,0 +1,50 @@
+// How a road is cut into spans between its bridges and junctions.
+// A helper, not a component file.
+export const EASE_INTERVAL = 1;
+// How far a natural road's embankment runs on in under a bridge at each end, sinking by its depth + 2 m
+// (1 in 2), so the bank slopes away into the ground with no square end face.
+export const ABUTMENT = 8;
+// How far below the deck the tail's top starts under the bridge.
+export const ABUT_BELOW = 0.15;
+// How deep a natural road's banks run near a bridge. The profiles' own depth (2 m) left the bank's toe
+// standing in the air where a road rides up onto a bridge (the Lane's approach stands 6 m up), its square
+// ends a sawtooth every interval. With no Height Map to fit it to, the bank
+// deepens where fills are: FILL_DEPTH at a bridge's end, easing back to the profile's depth over FILL_RUN
+// metres. Where the ground is higher the extra bank is hidden in it.
+export const FILL_DEPTH = 6;
+export const FILL_RUN = 80;
+// Where the spans start and end, in metres along: about `aim` apart, every one a whole number of
+// `repeat` from the start of its stretch. The bridge (rounded out to the repeat) is one span, and the
+// gaps where the road passes through a junction are left empty, so a joint never lands in a junction.
+// Answers the stretches as { d0, d1, kind }, kind "road", "bridge" or "gap".
+export function piecesOf(total, aim, repeat, bridge, gaps) {
+  const step = Math.max(repeat, Math.round(aim / repeat) * repeat);
+  const special = [];
+  for (const g of gaps) special.push({ d0: Math.max(0, g[0]), d1: Math.min(total, g[1]), kind: "gap" });
+  if (bridge) special.push({ d0: bridge[0], d1: bridge[1], kind: "bridge" });
+  special.sort((a, b) => a.d0 - b.d0);
+  // Gaps that touch or overlap become one; a bridge that meets a gap gives way to it.
+  const merged = [];
+  for (const s of special) {
+    const prev = merged[merged.length - 1];
+    if (prev && s.d0 <= prev.d1 + 0.01) {
+      if (s.kind === "gap" || prev.kind === "gap") prev.kind = "gap";
+      prev.d1 = Math.max(prev.d1, s.d1);
+    } else merged.push({ d0: s.d0, d1: s.d1, kind: s.kind });
+  }
+  const pieces = [];
+  const road = (a, b) => {
+    if (b - a < 0.05) return;
+    let d = a;
+    while (b - d > step * 1.5) { pieces.push({ d0: d, d1: d + step, kind: "road" }); d += step; }
+    pieces.push({ d0: d, d1: b, kind: "road" });
+  };
+  let at = 0;
+  for (const s of merged) {
+    road(at, s.d0);
+    if (s.d1 - s.d0 >= 0.05) pieces.push(s);
+    at = s.d1;
+  }
+  road(at, total);
+  return pieces;
+}

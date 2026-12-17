@@ -1,33 +1,41 @@
-// Where a slip's ramp road meets its main road (components/road.ts, the `slip` builder): the ramp's last
-// stretch tilted to the main road's cross-slope ("ramp tilt"), and the paved gore between the two
-// ("gore"). A helper, not a component file: road.ts hands it the road builder's own tools in `L`
-// (profileOf, profileName, MARKS, isNatural, throughMatrix, measure, piece, finer, nearestAlong, topChain,
-// DECK_Y, GRASS, CUT_BELOW, CUT_H), since a helper can't import a file that defines components.
+// Where a slip's ramp road meets its main road (slip.ts): the ramp's last stretch tilted to the main road's
+// cross-slope ("ramp tilt"), and the paved gore between the two ("gore"). Both roads are as they are built
+// (as_built.ts), eased onto any junction near by, so the tilt and the gore lie on them there too.
+// A helper, not a component file.
+import { nameItHere, offMouths, roadAsBuilt } from "./as_built";
+import { finer, measure, nearestAlong, piece } from "./curves";
+import { easeAt } from "./junction_table";
+import { DECK_Y, GRASS, KERB, MARKS, isNatural, laidProfile, profileName } from "./profiles";
+import { CUT_BELOW, CUT_H, topChain } from "./sections";
 
 const r3 = (v) => Math.round(v * 1000) / 1000;
+const LEVEL = { level: 0, lean: 0 };
 
-// The main road's top surface `x` metres from its middle (either side), above its curve, along its
-// top chain; null beyond its shoulder.
-export function surfaceOf(chain) {
-  return (x) => {
-    x = Math.abs(x);
-    for (let i = 0; i + 1 < chain.length; i++) {
-      const [a, ya] = chain[i], [b, yb] = chain[i + 1];
-      if (x >= a && x <= b) return b - a > 1e-6 ? ya + (yb - ya) * (x - a) / (b - a) : Math.max(ya, yb);
+// A road's top surface `x` metres to the right of its middle (left: under 0), above its curve, from its profile's top
+// chain; null beyond its shoulder. `ease` is how it stands across there (easeAt): near a junction its crossfall goes
+// and it leans.
+function surfaceOf(p, natural) {
+  const crowned = topChain(p, natural, 0), level = topChain(p, natural, 1);
+  return (x, ease = LEVEL) => {
+    const off = Math.abs(x);
+    for (let i = 0; i + 1 < crowned.length; i++) {
+      const [a] = crowned[i], [b] = crowned[i + 1];
+      if (off < a || off > b) continue;
+      const at = (k) => crowned[k][1] + (level[k][1] - crowned[k][1]) * ease.level, ya = at(i), yb = at(i + 1);
+      return ease.lean * x + (b - a > 1e-6 ? ya + (yb - ya) * (off - a) / (b - a) : Math.max(ya, yb));
     }
     return null;
   };
 }
 
-// Where a world point stands against the main road, between w0 and w1 metres along it: how far along
-// (`u`), how far across (+ its right) and the main road's surface height under it (null past its
-// shoulder). The main road is sampled once a metre over the window, and each point searches those
+// Where a world point stands against the main road (`main`, as it is built), between w0 and w1 metres along it: how
+// far along (`u`), how far across (+ its right) and the main road's surface height under it (null past its shoulder). The main road is sampled once a metre over the window, and each point searches those
 // samples rather than walking the curve.
-export function mainNear(mpath, w0, w1, surf) {
+function mainNear(main, w0, w1, surf) {
   const samples = [];
   for (let d = w0; d <= w1; d += 1) {
-    const f = mpath.at(d);
-    samples.push([f.position[0], f.position[1], f.position[2], f.right[0], f.right[2], d]);
+    const f = main.path.at(d), ease = easeAt(main.mouths, f);
+    samples.push([f.position[0], f.position[1], f.position[2], f.right[0], f.right[2], d, ease.level, ease.lean]);
   }
   const d2 = (i, q) => (samples[i][0] - q[0]) ** 2 + (samples[i][2] - q[2]) ** 2;
   let last = -1;
@@ -57,7 +65,7 @@ export function mainNear(mpath, w0, w1, surf) {
     const t = ll > 1e-9 ? Math.max(0, Math.min(1, ((q[0] - a[0]) * ux + (q[2] - a[2]) * uz) / ll)) : 0;
     const P = [a[0] + ux * t, a[1] + (b[1] - a[1]) * t, a[2] + uz * t];
     const across = (q[0] - P[0]) * (a[3] + (b[3] - a[3]) * t) + (q[2] - P[2]) * (a[4] + (b[4] - a[4]) * t);
-    const y = surf(across);
+    const y = surf(across, { level: a[6] + (b[6] - a[6]) * t, lean: a[7] + (b[7] - a[7]) * t });
     return { u: a[5] + (b[5] - a[5]) * t, across, y: y === null ? null : P[1] + y };
   };
   // The window sampled: a point beyond it is answered at its end, as if it stood there.
@@ -66,25 +74,28 @@ export function mainNear(mpath, w0, w1, surf) {
   return near;
 }
 
-// The ramp road as the slip sees it: its curve in the slip's space, how it's measured, its deck's half
-// width and crossfall, and which end meets the main road. Null without a ramp road. Measuring a curve is
-// most of what this helper costs (a builder has a time budget), so the slip asks once and hands the
-// answer to rampTilt and buildGore both.
-export function rampOf(object, kind, L) {
+// The ramp road as the slip sees it: as it is built, in the slip's space, its deck's half width and crossfall, which
+// end meets the main road and how much of it from there (`free`) is clear of its own first junction. Null without a
+// ramp road. Measuring a curve is most of what this helper costs (a builder has a time budget), so the slip asks once
+// and hands the answer to rampTilt and buildGore both. `reach` is the ground the roads are laid over, if any.
+export function rampOf(object, kind, reach, terrain) {
   const ramp = object.refs && object.refs.ramp;
   if (!ramp || !ramp.components.curve || !ramp.components.road) return null;
-  const rp = L.profileOf(ramp.components.road.profile);
-  const rc = L.throughMatrix(ramp.components.curve, ramp.matrix);
-  const rm = L.measure(rc);
-  const hw = rp.deck + rp.kerb, cf = L.isNatural(ramp.components.road) ? rp.natural.crossfall : 0;
-  return { ramp, rp, rc, rm, rpath: pw.curve.path(rc), hw, cf, edgeY: L.DECK_Y - hw * cf, atEnd: kind === "on-ramp" };
+  const rp = laidProfile(ramp.components.road, reach);
+  const { path: rpath, m: rm, mouths, gaps } = roadAsBuilt(object, ramp, terrain, nameItHere("slip"));
+  const hw = rp.deck + rp.kerb, cf = isNatural(ramp.components.road) ? rp.natural.crossfall : 0;
+  const atEnd = kind === "on-ramp";
+  const free = atEnd ? rm.total - Math.max(0, ...gaps.map((g) => g[1])) : Math.min(rm.total, ...gaps.map((g) => g[0]));
+  return { ramp, rp, rm, rpath, mouths, hw, cf, atEnd, free };
 }
+// How high the ramp's own deck stands above its curve `x` metres to the right of its middle, standing across as `ease` says.
+const ownDeck = (R, x, ease) => DECK_Y - Math.abs(x) * R.cf * (1 - ease.level) + ease.lean * x;
 
 // The ramp's tilted deck at `along` (metres along the ramp): its near edge raised to the main road's
 // surface, never lowered, as [left edge, right edge, middle] heights above the ramp's curve, without the
 // lift it's laid at; `near` is the side the main road is on (-1 left, +1 right, 0 neither).
-function tiltAt(R, mainAt, along, L) {
-  const f = R.rpath.at(along);
+function tiltAt(R, mainAt, along) {
+  const f = R.rpath.at(along), ease = easeAt(R.mouths, f);
   const lift = (side) => {
     const at = R.rpath.offset(along, side * R.hw, 0);
     const y = mainAt(at).y;
@@ -94,10 +105,11 @@ function tiltAt(R, mainAt, along, L) {
   // The side the main road is on: the edge whose surface it reaches (the higher, if both).
   const near = left === null ? (right === null ? 0 : 1) : right === null ? -1 : (left >= right ? -1 : 1);
   const want = near < 0 ? left : near > 0 ? right : null;
+  const ownL = ownDeck(R, -R.hw, ease), ownR = ownDeck(R, R.hw, ease);
   // No easing: where the main road's surface isn't under the edge, or is below it, the raise is nothing.
-  const up = want === null ? 0 : Math.min(TILT_MAX, Math.max(0, want - R.edgeY));
-  const yl = R.edgeY + (near < 0 ? up : 0), yr = R.edgeY + (near > 0 ? up : 0);
-  return { yl, yr, mid: Math.max(L.DECK_Y, (yl + yr) / 2), up, near, y: f.position[1] };
+  const up = want === null ? 0 : Math.min(TILT_MAX, Math.max(0, want - (near < 0 ? ownL : ownR)));
+  const yl = ownL + (near < 0 ? up : 0), yr = ownR + (near > 0 ? up : 0);
+  return { yl, yr, mid: Math.max(DECK_Y, (yl + yr) / 2), up, near, y: f.position[1] };
 }
 
 // A slip's ramp road tilts over its last TILT_RUN metres before the mouth, from crowned to the main road's
@@ -109,31 +121,31 @@ function tiltAt(R, mainAt, along, L) {
 // road's surface (never lowered: where the ramp stands above the main road it stays as it is), its far
 // edge and its crown as the ramp's own. Nothing is laid where no raise is needed.
 const TILT_RUN = 40, TILT_UP = 0.01, TILT_MAX = 0.3, TILT_STEP = 4;
-export function rampTilt(R, main, mp, mpath, w0, w1, L) {
+export function rampTilt(R, main, road, mp, w0, w1) {
   if (!R) return null;
-  const run = Math.min(TILT_RUN, R.rm.total - 1);
+  const run = Math.min(TILT_RUN, R.rm.total - 1, R.free);
   if (run < 5) return null;
   // An on-ramp's curve ends at the mouth; an off-ramp's starts there.
   const d0 = R.atEnd ? R.rm.total - run : 0, d1 = R.atEnd ? R.rm.total : run;
-  const mainAt = mainNear(mpath, w0, w1, surfaceOf(L.topChain(mp, L.isNatural(main.components.road))));
+  const mainAt = mainNear(main, w0, w1, surfaceOf(mp, isNatural(road.components.road)));
   // A section every TILT_STEP metres: the curve cut there, as the slip's taper is.
   const points = [];
   for (let a = d0; a < d1 - 0.01; a += TILT_STEP) {
-    const pts = L.piece(R.rm, a, Math.min(d1, a + TILT_STEP));
+    const pts = piece(R.rm, a, Math.min(d1, a + TILT_STEP));
     if (points.length) { points[points.length - 1].handle_out = pts[0].handle_out; pts.shift(); }
     for (const q of pts) points.push(q);
   }
   let raised = 0;
   const hw = R.hw;
   points.forEach((q) => {
-    const t = tiltAt(R, mainAt, L.nearestAlong(R.rm, q.position, d0, d1), L);
+    const t = tiltAt(R, mainAt, nearestAlong(R.rm, q.position, d0, d1));
     raised = Math.max(raised, t.up);
     q.section = [[-hw, -0.3], [hw, -0.3], [hw, r3(t.yr + TILT_UP)], [0, r3(t.mid + TILT_UP)], [-hw, r3(t.yl + TILT_UP)]];
   });
   if (raised < 0.005) return null;
   // The gore lies against the ramp's surface as laid: tilted over [d0, d1], crowned elsewhere.
   R.tilted = [d0, d1];
-  const faces = { "band 1": L.GRASS, "band 2": L.GRASS, "band 5": L.GRASS };
+  const faces = { "band 1": GRASS, "band 2": GRASS, "band 5": GRASS };
   const ramp = R.ramp;
   const interval = ramp.components.road.interval > 0 ? ramp.components.road.interval : 2;
   const shape = { shape: "Sweep", outline: points[points.length - 1].section, follow: "Upright", rings: "Square", interval, faces };
@@ -156,13 +168,15 @@ const GORE_EVERY = 2;        // a section at least this often along it
 const GORE_MARKS = 8;        // widths handed to the material, evenly along it
 const GORE_DROP = 1.5;       // its grass bank at the wide end runs this far down into the ground…
 const BANK_EVERY = 1;        // …with a section at least this often
+// Between roads with beds it ends in dirt as their shoulders do, sinking this far, 1 in GORE_BED_SLOPE.
+const GORE_BED_DROP = 0.5, GORE_BED_SLOPE = 8;
 
 // Where the ramp's lane edge stands beyond the main road's deck edge `e`, from the mouth up the ramp
 // while it's under GORE_W: [[u along the main road, width, along the ramp]], sorted by u. Empty when the
 // ramp never comes that close.
 function goreStations(R, mainAt, e, sgn, laneOut) {
   const out = [];
-  for (let k = 0; k <= Math.min(GORE_REACH, R.rm.total); k += 1) {
+  for (let k = 0; k <= Math.min(GORE_REACH, R.free); k += 1) {
     const a = R.atEnd ? R.rm.total - k : k;
     const n = mainAt(R.rpath.at(a).position);
     const w = sgn * n.across - laneOut - e;
@@ -175,15 +189,15 @@ function goreStations(R, mainAt, e, sgn, laneOut) {
   return out.sort((p, q) => p[0] - q[0]);
 }
 
-// The ramp's top `l` metres from its middle on the main road's side, at `along`, in world height: the
+// The ramp's top at `along`, as the world height `x` metres to the right of its middle, on the main road's side: the
 // tilted deck where rampTilt laid one (R.tilted), its own crowned deck elsewhere.
-function rampSurface(R, mainAt, along, l, L) {
+function rampSurface(R, mainAt, along) {
   if (R.tilted && along >= R.tilted[0] - 0.01 && along <= R.tilted[1] + 0.01) {
-    const t = tiltAt(R, mainAt, along, L);
-    const edge = t.near < 0 ? t.yl : t.near > 0 ? t.yr : R.edgeY;
-    return t.y + t.mid + (edge - t.mid) * (l / R.hw) + TILT_UP;
+    const t = tiltAt(R, mainAt, along);
+    return (x) => t.y + t.mid + ((x < 0 ? t.yl : t.yr) - t.mid) * (Math.abs(x) / R.hw) + TILT_UP;
   }
-  return R.rpath.at(along).position[1] + L.DECK_Y - l * R.cf;
+  const f = R.rpath.at(along), ease = easeAt(R.mouths, f);
+  return (x) => f.position[1] + ownDeck(R, x, ease);
 }
 
 // How far along the ramp its middle stands beside `u` on the main road, linear between stations.
@@ -222,52 +236,64 @@ function goreOutline(top, floor, mirror) {
 
 // Its cut: under the top by CUT_BELOW across it, then straight up to CUT_H on both sides (the decks either
 // side cover the faces), round as the taper's cut goes: the chain along the bottom, left to right.
-function goreCutOutline(top, mirror, L) {
-  let outline = top.map(([a, b]) => [a, b - L.CUT_BELOW]);
-  outline = outline.concat([[top[top.length - 1][0], L.CUT_H], [top[0][0], L.CUT_H]]);
+function goreCutOutline(top, mirror) {
+  let outline = top.map(([a, b]) => [a, b - CUT_BELOW]);
+  outline = outline.concat([[top[top.length - 1][0], CUT_H], [top[0][0], CUT_H]]);
   if (mirror) outline = outline.map(([a, b]) => [-a, b]).reverse();
   return outline.map(([a, b]) => [r3(a), r3(b)]);
 }
 
 // The gore between a slip's ramp and its main road: its deck ("gore") and, over a Height Map, its cut
 // ("gore clear"); none when the ramp doesn't come within GORE_W of the main road's deck. `R` is the ramp
-// (rampOf); `m` and `mpath` are the main road's curve measured and as a path, in the slip's space;
+// (rampOf); `main` is the main road as it is built, in the slip's space, and `road` its object;
 // `mouthAt` is where along it the ramp meets the lane, `e` its deck's edge and `sgn` the slip's side
 // (+1 right); `cutting`, whether it clears the ground. `shapeOf(outline, faces)` makes the Sweep as the
 // taper's (its interval).
-export function buildGore(R, main, mp, m, mpath, mouthAt, e, sgn, cutting, shapeOf, L) {
+export function buildGore(R, main, road, mp, mouthAt, e, sgn, cutting, shapeOf) {
   if (!R) return [];
-  const nat = L.isNatural(main.components.road);
-  const chain = L.topChain(mp, nat), surf = surfaceOf(chain);
-  const laneOut = rampLaneOut(R, L);
+  const { m, path: mpath } = main, nat = isNatural(road.components.road), surf = surfaceOf(mp, nat);
+  const laneOut = rampLaneOut(R);
   // The window the ramp's last GORE_REACH metres can stand beside, round the mouth (`mouthAt` along the main road).
-  const mainAt = mainNear(mpath, Math.max(0, mouthAt - GORE_REACH - 20), Math.min(m.total, mouthAt + GORE_REACH + 20), surf);
+  const mainAt = mainNear(main, Math.max(0, mouthAt - GORE_REACH - 20), Math.min(m.total, mouthAt + GORE_REACH + 20), surf);
   const st = goreStations(R, mainAt, e, sgn, laneOut);
   if (!st.length) return [];
   const u0 = st[0][0], u1 = st[st.length - 1][0];
   if (u1 - u0 < 2) return [];
+  // The ramp's own top, where it lies on a bed: its dirt shoulder runs out nearly flat towards the main road.
+  const rampSurf = R.rp.bed ? surfaceOf(R.rp, true) : null;
   // Its curve: the main road's, cut over the gore, a section every GORE_EVERY metres.
-  const points = L.finer(L.piece(m, u0, u1), GORE_EVERY);
+  const points = finer(piece(m, u0, u1), GORE_EVERY);
   const x0 = e - 0.3;
   // The gore's top at `u` along the main road, `w` wide beyond its deck, lowered by `drop`: straight across
-  // from the main road's surface to the ramp's, never under the main road's own top (its shoulder rolls
-  // over beyond the deck and would stand through a straight top). GORE_ACROSS points, [x, y] above the
-  // main road's curve.
+  // from the main road's surface to the ramp's, never under either road's own top (the main road's shoulder
+  // rolls over beyond the deck, and a ramp's dirt shoulder falls gently: either would stand through a straight top).
+  // GORE_ACROSS points, [x, y] above the main road's curve.
   const topAt = (u, w, drop) => {
     const x1 = e + w + GORE_OVER;
-    const f = mpath.at(u);
-    // The ramp's surface at the gore's far side, above the main road's curve here.
-    const Q = mpath.offset(u, sgn * x1, 0);
-    const ra = rampAlongAt(st, u);
-    const l = Math.min(R.hw, Math.abs(rampAcross(R, ra, Q)));
-    const rampY = rampSurface(R, mainAt, ra, l, L) - f.position[1];
-    const y0 = surf(x0);
+    const f = mpath.at(u), ease = easeAt(main.mouths, f);
+    // The ramp's surface at the gore's far side, above the main road's curve here. Each curve is walked once for a
+    // section (a builder has a time budget): the points across it are straight out from there.
+    const ra = rampAlongAt(st, u), fr = R.rpath.at(ra), rampEase = easeAt(R.mouths, fr);
+    const overRamp = (x) => {
+      const k = sgn * x, dx = f.position[0] + f.right[0] * k - fr.position[0], dz = f.position[2] + f.right[2] * k - fr.position[2];
+      return dx * fr.right[0] + dz * fr.right[2];
+    };
+    const onDeck = (x) => Math.max(-R.hw, Math.min(R.hw, x));
+    const deckAt = rampSurface(R, mainAt, ra), rampY = deckAt(onDeck(overRamp(x1))) - f.position[1], step = (x1 - x0) / (GORE_ACROSS - 1);
+    const y0 = surf(sgn * x0, ease);
     const top = [];
     for (let i = 0; i < GORE_ACROSS; i++) {
       const x = x0 + (x1 - x0) * i / (GORE_ACROSS - 1);
       const line = y0 + (rampY - y0) * i / (GORE_ACROSS - 1);
-      const own = surf(x);
-      top.push([x, Math.max(line, own === null ? -Infinity : own) + GORE_UP - drop]);
+      const own = surf(sgn * x, ease);
+      let y = Math.max(line, own === null ? -Infinity : own);
+      if (rampSurf) {
+        const k = overRamp(x), at = rampSurf(k, rampEase);
+        if (at !== null) y = Math.max(y, fr.position[1] + at - f.position[1]);
+        // Over its deck too, tilted or not, and as high one point past its edge, or the edge stands through between two.
+        if (Math.abs(k) < R.hw + step) y = Math.max(y, deckAt(onDeck(k)) - f.position[1]);
+      }
+      top.push([x, y + GORE_UP - drop]);
     }
     return top;
   };
@@ -280,7 +306,7 @@ export function buildGore(R, main, mp, m, mpath, mouthAt, e, sgn, cutting, shape
     const top = topAt(u, w, 0);
     const floor = Math.min(...top.map((p) => p[1])) - 1.5;
     sections.push(goreOutline(top, floor, sgn < 0));
-    cuts.push(goreCutOutline(top, sgn < 0, L));
+    cuts.push(goreCutOutline(top, sgn < 0));
     q._w = w;
   }
   const widths = points.map((q) => q._w);
@@ -292,11 +318,11 @@ export function buildGore(R, main, mp, m, mpath, mouthAt, e, sgn, cutting, shape
   const faces = {};
   for (let b = 1; b <= bands; b++) {
     const k = sgn < 0 ? (b < bands ? bands - b : bands) : b;     // the band's place in the unmirrored round
-    if (k === 1) faces["band " + b] = L.GRASS;
+    if (k === 1) faces["band " + b] = GRASS;
   }
   // Its marks, in its own u (from its start) and across: [e, side, length, 1 where the nose is at its
   // start, -1 at its end] and the width evenly along it.
-  const len = L.measure({ closed: false, points }).total;
+  const len = measure({ closed: false, points }).total;
   const noseAtStart = R.atEnd ? (st[0][2] > st[st.length - 1][2] ? 1 : -1) : (st[0][2] < st[st.length - 1][2] ? 1 : -1);
   const marks = [];
   for (let i = 0; i < GORE_MARKS; i++) marks.push(r3(Math.max(0, widthAt(st, u0 + (u1 - u0) * i / (GORE_MARKS - 1)))));
@@ -309,24 +335,28 @@ export function buildGore(R, main, mp, m, mpath, mouthAt, e, sgn, cutting, shape
   }];
   // The wide end runs on as a grass bank down into the ground between the two roads, as a road's own bank
   // does: ending square, the gore stood over that ground as a tarmac shelf. Its sections are the end's,
-  // held at the end's width and lowered GORE_DROP over the bank's run. The gore's clear stops where the
+  // held at the end's width and lowered over the bank's run. The gore's clear stops where the
   // deck does: cut on over the bank, it would carve a hole in the ground the bank runs into.
-  const run = GORE_DROP * (nat ? mp.natural.bank : mp.slope);
+  // Where a junction is closer than its run, it falls more steeply, to end there.
+  offMouths(main, u0, u1, "The gore of this slip");
+  const fall = mp.bed ? GORE_BED_DROP : GORE_DROP;
   const wide = noseAtStart > 0 ? u1 : u0, away = noseAtStart > 0 ? 1 : -1;
+  const room = Math.min(Infinity, ...main.gaps.map((g) => (away > 0 ? g[0] - wide : wide - g[1])).filter((d) => d >= 0));
+  const run = Math.min(room, fall * (mp.bed ? GORE_BED_SLOPE : nat ? mp.natural.bank : mp.slope));
   const b0 = away > 0 ? wide : Math.max(0, wide - run), b1 = away > 0 ? Math.min(m.total, wide + run) : wide;
   if (b1 - b0 > 0.5) {
-    const bank = L.finer(L.piece(m, b0, b1), BANK_EVERY);
+    const bank = finer(piece(m, b0, b1), BANK_EVERY);
     const wEnd = Math.max(0, widthAt(st, wide));
     let bankOutline = null;
     for (const q of bank) {
       const u = mainAt(q.position).u;
-      const top = topAt(u, wEnd, GORE_DROP * Math.max(0, Math.min(1, (u - wide) * away / run)));
+      const top = topAt(u, wEnd, fall * Math.max(0, Math.min(1, (u - wide) * away / run)));
       q.section = goreOutline(top, Math.min(...top.map((p) => p[1])) - 1.5, sgn < 0);
       if (!bankOutline) bankOutline = q.section;
     }
     out.push({
       name: "gore bank",
-      components: { world_shape: shapeOf(bankOutline, {}), curve: { closed: false, points: bank }, material: { asset: L.GRASS } },
+      components: { world_shape: shapeOf(bankOutline, {}), curve: { closed: false, points: bank }, material: { asset: mp.bed ? KERB : GRASS } },
     });
   }
   if (cutting) {
@@ -342,15 +372,9 @@ export function buildGore(R, main, mp, m, mpath, mouthAt, e, sgn, cutting, shape
   return out;
 }
 
-// How far across the ramp's middle a point is (+ its right), at `along`.
-function rampAcross(R, along, q) {
-  const f = R.rpath.at(along);
-  return (q[0] - f.position[0]) * f.right[0] + (q[2] - f.position[2]) * f.right[2];
-}
-
-// Where the ramp's lane edge line stands from its middle: its profile's marks (road.ts's MARKS, as its deck
+// Where the ramp's lane edge line stands from its middle: its profile's marks (MARKS, as its deck
 // material draws them), or half a metre in from its deck's edge for a profile without.
-function rampLaneOut(R, L) {
-  const marks = L.MARKS[L.profileName(R.ramp.components.road.profile)];
+function rampLaneOut(R) {
+  const marks = MARKS[profileName(R.ramp.components.road.profile)];
   return marks ? marks[0][0] : R.hw - 0.5;
 }

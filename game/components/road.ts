@@ -18,7 +18,7 @@
 // step lower round it, and a `road_node` for the road graph. Any number of arms at any angles.
 
 import { rampOf, rampTilt, buildGore } from "./road/ramp_meet";
-import { arcCurve, rimRoll } from "./road/corner_curve";
+import { arcCurve } from "./road/corner_curve";
 
 // ---- Profiles, as data -------------------------------------------------------------------------
 // deck: half its width; kerb: a flush strip beyond the deck, 0 for none; verge: flat grass beyond
@@ -55,9 +55,6 @@ const EASE = 10;
 // How far a natural road's embankment runs on in under a bridge at each end, sinking by its depth + 2 m
 // (1 in 2), so the bank slopes away into the ground with no square end face.
 const ABUTMENT = 8;
-// The tail's own blend. At the road's (1.25 on the Lane) it rounded into the bridge's concrete side walls
-// beside it, and the rounding took the concrete's colour in triangles: tan streaks along the abutment.
-const TAIL_BLEND = 0;
 // How far below the deck the tail's top starts under the bridge.
 const ABUT_BELOW = 0.15;
 // How deep a natural road's banks run near a bridge. The profiles' own depth (2 m) left the bank's toe
@@ -71,21 +68,16 @@ const FILL_RUN = 80;
 // the mouth meets the pad with the crown's small kink. A switch for testing the Rounded-build stall.
 const EASE_LOFT = true;
 // The lip from a natural road's tarmac edge down onto its grass shoulder: across, down (metres). It
-// must be steep: a gentle crease is rounded away by the blend and the tarmac-to-grass line comes out
+// must be steep: a gentle crease is rounded away by the melt and the tarmac-to-grass line comes out
 // ragged at the mesh's resolution; a 6 cm drop over 2 cm keeps it crisp.
 const LIP = [0.02, 0.06];
-// Cuttings: where the ground stands above a road, the road clears it. Each span carries a Subtract
-// that names the ground's shape in `cuts`, so it acts on the ground just after it is laid and before
-// the roads join; it removes everything above the road's top surface (CUT_BELOW under it, which the
-// road fills again) out to its shoulders, then rises in cutting sides CUT_SLOPE across per metre up,
-// to CUT_H above the road.
+// Cuttings: where the ground stands above a road, the road clears it. Each span carries a Subtract,
+// which the place's Roads layer applies to the layers below before the roads melt in; it removes
+// everything above the road's top surface (CUT_BELOW under it, which the road fills again) out to its
+// shoulders, then rises in cutting sides CUT_SLOPE across per metre up, to CUT_H above the road.
 const CUT_H = 6;
 const CUT_SLOPE = 1.5;
 const CUT_BELOW = 0.08;
-// How far a cutting's rim is rounded. 0 for now: on Playweft 2026.11.22-f5f67017 a rounded cut (0.4) stalls
-// the build and Studio's memory climbs (seen on Home Farm and on the scratch 6-way). Try again for the
-// sawtooth at a cut's rim once Playweft's memory fix and #666 are in.
-const CUT_BLEND = 0;
 // How far a junction's cutting reaches along each arm, past the mouth.
 const CUT_REACH = 3;
 // A roundabout's islands stand this far above the deck, kerbed, and go this deep.
@@ -94,16 +86,21 @@ const ISLAND_DEPTH = 0.6;
 const PROFILE_NAMES = ["two-lane", "back lane", "slip road", "freeway"];
 // A bridge's deck carries the same markings between parapets this wide and high, over a slab this deep.
 const BRIDGE = { parapet: 0.5, height: 1.0, under: 1.4 };
+// The layers a road declares into its place (Playweft's layer stack): the beds, banks and clears in Roads,
+// melting into the ground below; a bridge's concrete deck and parapets in Structures over them, landing hard
+// on the road and ground (blend 0). Every builder here declares both and names the layer of each shape it makes
+// (`inLayers`), since a shape in no named layer goes in its place's top one: there a new road would land hard
+// and cut the others. A place that has them keeps its own order and settings.
+const ROAD_LAYERS = [
+  { name: "Roads", does: "Add", blend: 6, inside: 0, above: "Ground" },
+  { name: "Structures", does: "Add", blend: 0, inside: 0, above: "Roads" },
+];
 // The deck stands this far above its curve.
 const DECK_Y = 0.06;
 // And the verges this far below the deck.
 const VERGE_STEP = 0.06;
 // How far a junction's corner fillets reach into the decks they sit between.
 const OVERLAP = 0.5;
-// How far a junction's shoulder dirt stands proud of its formation's grass, so it is the surface where it lies.
-const DIRT_LIFT = 0.005;
-// The engine's world shape field that puts a shape among another object's shapes (Playweft PR).
-const JOINS = "joins";
 
 function profileName(value) {
   const name = typeof value === "number" ? PROFILE_NAMES[value] : value;
@@ -173,6 +170,18 @@ function lean(children) {
     c.components = Object.assign({}, c.components, { world_shape: Object.assign({}, ws, { outline }), curve: Object.assign({}, cv, { points }) });
   }
   return children;
+}
+
+// What every builder here returns: its children, leaned, with each shape in its layer (Roads unless it says). A
+// clearance wears the ground's grass: the sides it leaves in the ground draw in its material, plain white with none.
+function inLayers(children) {
+  const pieces = lean(children).map((c) => {
+    const ws = c.components && c.components.world_shape;
+    if (!ws) return c;
+    const components = ws.operation === "Subtract" ? Object.assign({ material: { asset: GRASS } }, c.components) : c.components;
+    return Object.assign({ layer: "Roads" }, c, { components });
+  });
+  return { layers: ROAD_LAYERS, pieces };
 }
 
 function bezier(c, u) {
@@ -858,53 +867,41 @@ function cutSection(p, natural) {
 
 // ---- Roads, take two: shape the ground, then lay the road (Pimble, approved 2026-12-12) -------------------
 // A road kind listed here, natural and over a Height Map, builds no banks: each span is a narrow flat bed (a
-// Sweep whose outline carries the crown, the tarmac's few-cm drop, the shoulder and a shallow ditch, with
+// Sweep whose outline carries the crown, the tarmac's few-cm drop and the shoulder, with
 // a skirt straight down into the ground) and each stretch has a clearance (a Subtract on the ground) just
-// under the bed's top, as high as the ground stands over it. Both melt into the Height Map by their blend,
-// and the blend makes the bank. shoulder: metres of dirt beyond the lip, falling `fall` per metre; ditch:
-// its inner slope, flat bottom and outer slope (m across) and `ditchDepth` down, at US roadside grades: a
-// recoverable 1:4 foreslope off the shoulder and a 1:3 backslope; skirt: how far the bed's
-// bottom goes below the lowest ground under it; blend / cutBlend: the fill's and the clearance's blends.
+// under the bed's top, as high as the ground stands over it. The place's Roads layer cuts the clearance out of
+// the ground and melts the bed in, and that melt makes the bank: the bed has a flat top and plain fill sides, and
+// its rim melts into the ground over the layer's blend. shoulder: metres of dirt beyond the lip, falling `fall`
+// per metre, out to the rim; skirt: how far the bed's bottom goes below the lowest ground under it. No ditches
+// for now (Decisions, 2026-12-16): they come back as cuts along the road, in a layer above the Roads layer.
 // Until a builder can lay a surface layer (Playweft card), the tarmac stays the deck material on the bed.
 // ⚠️ road.ts is over the size limit: this section moves to its own module once component files can import
 // (Playweft PR #824).
 const FORMATION = {
-  "two-lane": { shoulder: 0.8, fall: 0.04, ditch: [1.2, 0.6, 0.9], ditchDepth: 0.3, skirt: 1, blend: 6, cutBlend: 2 },
-  // A back lane's ditch is smaller. Its shoulder falls as far as a two-lane's (0.8 × 0.04), so where the two
-  // meet at a junction their level ends stand at the same rim height as the junction's one flat formation.
-  "back lane": { shoulder: 0.8, fall: 0.04, ditch: [1.0, 0.5, 0.75], ditchDepth: 0.25, skirt: 1, blend: 6, cutBlend: 2 },
+  // A back lane's shoulder falls as far as a two-lane's (0.8 × 0.04), so where the two meet at a junction their
+  // level ends stand at the same rim height as the junction's one flat formation.
+  "two-lane": { shoulder: 0.8, fall: 0.04, skirt: 1 },
+  "back lane": { shoulder: 0.8, fall: 0.04, skirt: 1 },
 };
 const formationOf = (road) => (isNatural(road) && FORMATION[profileName(road.profile)]) || null;
-const FORM_FACES = { lip: KERB, shoulder: KERB, ditch: GRASS, grass: GRASS };
+const FORM_FACES = { lip: KERB, shoulder: KERB, grass: GRASS };
 // The bed's top on the right, crown outward: [x, y, the role of the part from this point to the next].
-// `level`: the section a bed ends with at a junction's mouth (or a bridge's end), no crossfall and the ditch filled
-// to the rim (as a ditch goes into a pipe under the side road), so the bed meets the junction's flat formation
-// flush instead of its ditch running into the formation's wall. The loft eases the ditch up over the bed's last
-// EASE metres.
+// `level`: the section a bed ends with at a junction's mouth (or a bridge's end), with no crossfall and no fall
+// on its shoulder, so the bed meets the junction's flat formation flush from edge to rim. The loft eases both
+// out over the bed's last EASE metres.
 function bedTop(p, f, level) {
   const cf = level ? 0 : p.natural.crossfall, half = p.deck + p.kerb;
   let x = half + p.natural.edge, y = DECK_Y - x * cf;
   const pts = [[0, DECK_Y, "deck"], [half, DECK_Y - half * cf, "edge"], [x, y, "lip"]];
   x += LIP[0]; y -= LIP[1]; pts.push([x, y, "shoulder"]);
-  x += f.shoulder; y -= f.shoulder * f.fall; pts.push([x, y, "ditch"]);
-  const [a, b, c] = f.ditch, low = level ? y : y - f.ditchDepth;
-  pts.push([x + a, low, "ditch"], [x + a + b, low, "ditch"], [x + a + b + c, y, "grass"]);
+  x += f.shoulder; if (!level) y -= f.shoulder * f.fall; pts.push([x, y, "grass"]);
   return pts;
 }
-// How far the bed's top reaches past its curve, to the rim (`rolled`: on over the roll, to the skirt).
-const bedReach = (p, f, rolled) => bedTop(p, f, false).pop()[0] + (rolled ? ROLL.reduce((sum, [dx]) => sum + dx, 0) : 0);
-// Past the rim the bed rolls over into its skirt in two easing steps ([across, down] each), so where the ground is
-// lower than the rim the bed's edge reads as a rounded verge instead of a hard crease (the blend only rounds the
-// skirt's foot into the ground, never the rim's convex corner). Where the ground stands higher it buries them.
-const ROLL = [[0.8, 0.1], [0.8, 0.3]];
+// How far the bed's top reaches past its curve, to the rim.
+const bedReach = (p, f) => bedTop(p, f, false).pop()[0];
 // The bed's whole outline, `bottom` metres below the curve: the bottom, up the right skirt, over the top, down the left.
 function bedSection(p, f, level, bottom) {
   const r = bedTop(p, f, level);
-  // A level end rolls too: it meets a junction's slab, whose corners roll alike (rimRoll).
-  for (const [dx, dy] of ROLL) {
-    const [x, y] = r[r.length - 1];
-    r.push([x + dx, y - dy, "grass"]);
-  }
   const X = r[r.length - 1][0];
   const pts = [[-X, bottom, "grass"], [X, bottom, "grass"]];
   for (let i = r.length - 1; i >= 0; i--) pts.push([r[i][0], r[i][1], i > 0 ? r[i - 1][2] : "deck"]);
@@ -920,18 +917,22 @@ function groundAcross(ground, frames, offsets) {
 }
 // How deep a span's bed goes: its skirt below the lowest ground under its edges, in half metres.
 function bedBottom(ground, points, p, f) {
-  const X = bedReach(p, f, true), rows = groundAcross(ground, pointFrames(points), [-X, -X / 2, 0, X / 2, X]);
-  const low = Math.min(-f.ditchDepth - 0.3, ...rows.flat().filter((h) => h !== null));
+  const X = bedReach(p, f), rows = groundAcross(ground, pointFrames(points), [-X, -X / 2, 0, X / 2, X]);
+  const low = Math.min(-0.3, ...rows.flat().filter((h) => h !== null));
   return Math.floor((low - f.skirt) * 2) / 2;
 }
 // The clearance over a stretch: each point's own section, under the bed's top by CUT_BELOW, then one side from the
 // bed's rim up to just over the ground there (half metres; at least 0.5 m), reaching out 1:CUT_SLOPE of the height
 // past CLEAR_UP. A shallow one so stays no wider than the bed's rim. A road's bends must be wider than the bed's
-// reach with its roll (9.4 m for a two-lane): Studio refuses a sweep that folds, and names the bend.
+// reach (5.12 m for a two-lane): Studio refuses a sweep that folds, and names the bend.
 const CLEAR_UP = 1;
+// How far inside the bed's (or slab's) sides a clearance's sides stand. Where the two trace the curve a hair
+// apart, the crack between the ground's wall and the bed's capped the melt's reach along the whole rim
+// (Playweft #851 closes exact contact); a centimetre in, the ground meets the bed's side and rounds out.
+const CLEAR_INSET = 0.01;
 function clearSections(ground, points, p, f) {
-  const r = bedTop(p, f, false), X = r[r.length - 1][0];
-  const chain = r.slice(1).map(([a, b]) => [-a, b]).reverse().concat(r.map(([a, b]) => [a, b])).map(([a, b]) => [a, b - CUT_BELOW]);
+  const r = bedTop(p, f, false), X = r[r.length - 1][0] - CLEAR_INSET;
+  const chain = r.slice(1).map(([a, b]) => [-Math.min(a, X), b]).reverse().concat(r.map(([a, b]) => [Math.min(a, X), b])).map(([a, b]) => [a, b - CUT_BELOW]);
   const rows = groundAcross(ground, pointFrames(points), [-X - 4, -X - 1, -X, X, X + 1, X + 4]);
   return rows.map((row) => {
     const h = Math.max(0.5, Math.ceil((Math.max(0, ...row.filter((v) => v !== null)) + 0.3) * 2) / 2);
@@ -943,8 +944,7 @@ function clearSections(ground, points, p, f) {
 pw.defineComponent("road", {
   profile: pw.oneOf("two-lane", "back lane", "slip road", "freeway", { doc: "The road's cross-section and markings." }),
   span: pw.float(0, { unit: "m", range: [0, 2000], doc: "How long each span is aimed at; 0 takes the profile's. A span is always a whole number of dash periods." }),
-  blend: pw.float(1.5, { unit: "m", range: [0, 10], doc: "How far the road melts into the ground it joins. 1.5 rounds the verges into a soft bank; the joints between spans are clean since Playweft 42af726f. A road forking off another blends cleanly since Playweft 37df8065, and crossings blend cleanly with Rounded blends (Playweft d766ef66)." }),
-  ground: pw.object({ doc: "The object whose world shapes the road is built among (the Height Map's group), so it blends into that ground." }),
+  ground: pw.object({ doc: "The ground object (the Height Map's group) whose road_fill lays the ground level between this road and the roads beside it." }),
   bridge_from: pw.float(0, { unit: "m", group: "Bridge", doc: "Where a bridge starts, in metres along the curve; 0 for no bridge." }),
   bridge_to: pw.float(0, { unit: "m", group: "Bridge", doc: "Where the bridge ends, in metres along the curve." }),
   interval: pw.float(2, { unit: "m", range: [0, 20], doc: "How far apart the Sweeps take their curve." }),
@@ -986,7 +986,7 @@ pw.defineComponent("road", {
       }
     }
     const sideMarks = sideMarksOf(object, path, m.total);
-    const terrain = object.refs && object.refs.terrain ? object.refs.terrain.id : null;
+    const cutting = !!(object.refs && object.refs.terrain);
     const reach = groundOf(object);
     // Roads, take two: a formation kind over a Height Map builds a bed and a clearance instead of fitted banks.
     const form = reach ? formationOf(road) : null;
@@ -1017,7 +1017,6 @@ pw.defineComponent("road", {
       }
       pieces = eased;
     }
-    const ground = object.refs && object.refs.ground ? object.refs.ground.id : null;
     const bridgeEnds = [];
     for (const pc of pieces) if (pc.kind === "bridge") bridgeEnds.push(pc.d0, pc.d1);
     // How deep the bank runs at a distance along the road: deep at a bridge's ends, easing back.
@@ -1127,7 +1126,7 @@ pw.defineComponent("road", {
         out.push({
           name: "clear " + cuts,
           components: {
-            world_shape: { shape: "Sweep", operation: "Subtract", outline: form ? cutRun[0].section : cutSection(p, natural), follow: "Upright", rings: "Square", interval: road.interval, cuts: terrain, blend: form ? form.cutBlend : CUT_BLEND },
+            world_shape: { shape: "Sweep", operation: "Subtract", outline: form ? cutRun[0].section : cutSection(p, natural), follow: "Upright", rings: "Square", interval: road.interval },
             curve: { closed: false, points: cutRun },
           },
         });
@@ -1165,24 +1164,25 @@ pw.defineComponent("road", {
         points[points.length - 1].section = levelEnd ? flatSec : outline;
       }
       // Where the span stops at a junction's mouth its end is inside the pad: tarmac, so where the
-      // blend rounds the deck into the pad no grass shows across the road.
+      // deck melts into the pad no grass shows across the road. A bed's end reaches out past the pad to its
+      // rim, and can stand a centimetre or two over the slab there: it is the shoulder's dirt, as tarmac
+      // would paint the deck's lines on it.
       const atMouth = (d) => gaps.some((g) => Math.abs(g[0] - d) < 0.01 || Math.abs(g[1] - d) < 0.01);
-      if (!isBridge && atMouth(d0)) delete faces["start"];
-      if (!isBridge && atMouth(d1)) delete faces["end"];
+      const mouthFace = (end) => { if (bed) faces[end] = KERB; else delete faces[end]; };
+      if (!isBridge && atMouth(d0)) mouthFace("start");
+      if (!isBridge && atMouth(d1)) mouthFace("end");
       // The shared outline is the profile's own, as with no Height Map; a fitted span's (whose every point
       // carries a section of the fitted shape) is its first point's.
-      const shape = { shape: "Sweep", outline: fitted ? points[0].section : outline, follow: "Upright", rings: "Square", interval: road.interval, faces, blend: isBridge ? 0 : bed ? form.blend : road.blend };
+      const shape = { shape: "Sweep", outline: fitted ? points[0].section : outline, follow: "Upright", rings: "Square", interval: road.interval, faces };
       let lines = isBridge ? null : marksOn(linesOn(mouths, d0, d1), sideMarks, d0, d1);
       // The deck counts its dashes and hatching from the road's start (road_deck's `phase`), so they run on
       // unbroken across a span that isn't a whole number of periods (the EASE metres before a junction), past a
       // junction and over a bridge.
       if (d0 > 0.0005) lines = Object.assign(lines || {}, { phase: Math.round(d0 * 1000) / 1000 });
-      // A bridge's span joins the ground's group too (hard, at blend 0): built in a group of its own its deck
-      // met the blended road's at a sub-centimetre seam that read as a ragged crest at kart height (Playweft).
-      if (ground) shape[JOINS] = ground;
       const a = points[0].position, b = points[points.length - 1].position;
       out.push({
         name: name(k),
+        ...(isBridge ? { layer: "Structures" } : {}),
         components: {
           world_shape: shape,
           curve: { closed: false, points },
@@ -1215,14 +1215,13 @@ pw.defineComponent("road", {
           pts[pts.length - 1].section = end === "start" ? sunk : top;
           const faces = Object.assign({}, sec.faces);
           delete faces[end === "start" ? "start" : "end"];          // the face against the road is inside it
-          const tail = { shape: "Sweep", outline: top, follow: "Upright", rings: "Square", interval: 1, faces, blend: TAIL_BLEND };
-          if (ground) tail[JOINS] = ground;
+          const tail = { shape: "Sweep", outline: top, follow: "Upright", rings: "Square", interval: 1, faces };
           out.push({ name: "abutment " + end, components: { world_shape: tail, curve: { closed: false, points: pts }, material: { asset: GRASS } } });
         }
       }
       // The cutting runs as one Sweep along each unbroken stretch of road (no joints between cuts,
       // whose meeting end faces built badly), broken only at junction gaps and bridges.
-      if (terrain) {
+      if (cutting) {
         const strip = (q) => ({ position: q.position, handle_in: q.handle_in, handle_out: q.handle_out });
         if (!isBridge) {
           if (!cutRun.length) cutRun.push(...points.map(strip));
@@ -1231,7 +1230,7 @@ pw.defineComponent("road", {
         if (isBridge || !joinsAfter) flushCut();
       }
     }
-    return lean(out);
+    return inLayers(out);
   },
 });
 
@@ -1249,17 +1248,15 @@ const FILL_STEP = 4, FILL_PARALLEL = Math.cos(25 * Math.PI / 180), FILL_BRIDGE =
 pw.defineComponent("road_fill", {
   reach: pw.float(12, { unit: "m", range: [1, 60], doc: "The widest gap between two roads' shoulders that is laid level." }),
   steep: pw.float(0.5, { range: [0.05, 2], doc: "The steepest the level ground may be across the gap (rise over run). Steeper pairs, one road well above the other, are left alone." }),
-  blend: pw.float(1.5, { unit: "m", range: [0, 10], doc: "How far the laid ground melts into the ground and the roads' banks." }),
   terrain: pw.object({ doc: "The ground's own shape (its Height Map): the laid ground's bottom stays under it." }),
 }, {
   build(fill, object) {
-    return lean(buildFill(fill, object));
+    return inLayers(buildFill(fill, object));
   },
 });
 
 function buildFill(fill, object) {
   const reach = fill.reach > 0 ? fill.reach : 12, steep = fill.steep > 0 ? fill.steep : 0.5;
-  const blend = fill.blend >= 0 ? fill.blend : 1.5;
   // Every road naming this object as its ground, sampled every FILL_STEP metres.
   const roads = [];
   for (const b of object.backRefs || []) {
@@ -1280,7 +1277,7 @@ function buildFill(fill, object) {
       const f = path.at(d);
       samples.push({ d, x: f.position[0], y: f.position[1], z: f.position[2], rx: f.right[0], rz: f.right[2], ax: f.along[0], az: f.along[2], off: !!(br && d > br[0] && d < br[1]) });
     }
-    roads.push({ id: b.id, m, path, sx, sy, samples, terrain: typeof c.road.terrain === "string" ? c.road.terrain : null });
+    roads.push({ id: b.id, m, path, sx, sy, samples, cutting: typeof c.road.terrain === "string" });
   }
   if (roads.length < 2) return [];
   const ground = groundOf(object);
@@ -1311,7 +1308,7 @@ function buildFill(fill, object) {
   roads.forEach((A, i) => {
     let run = null;
     const flush = () => {
-      if (run && run.k1 > run.k0) out.push(...layFill(A, roads[run.j], run, reach, steep, blend, gapOf, object, ++runs, ground));
+      if (run && run.k1 > run.k0) out.push(...layFill(A, roads[run.j], run, reach, steep, gapOf, ++runs, ground));
       run = null;
     };
     A.samples.forEach((s, k) => {
@@ -1338,7 +1335,7 @@ function buildFill(fill, object) {
 // One stretch of level ground between road A and road B, from A's sample k0 to k1: a cut down to the line
 // between the two shoulders' outer edges (where the ground stands above it), then a fill up to it. One sample
 // on past each end its line sinks below both shoulders and the cut rises above them, so both ease out.
-function layFill(A, B, run, reach, steep, blend, gapOf, object, n, ground) {
+function layFill(A, B, run, reach, steep, gapOf, n, ground) {
   const d0 = Math.max(0, A.samples[run.k0].d - FILL_STEP), d1 = Math.min(A.m.total, A.samples[run.k1].d + FILL_STEP);
   // B's nearest sample to a point, and the gap there.
   // B's point beside a point of A: where A's sideways line through it crosses B (B's samples joined
@@ -1422,15 +1419,13 @@ function layFill(A, B, run, reach, steep, blend, gapOf, object, n, ground) {
   }
   for (const q of points) delete q._f;
   const kids = [];
-  const terrain = A.terrain || B.terrain;
-  if (terrain) {
+  if (A.cutting || B.cutting) {
     kids.push({ name: "level cut " + n, components: {
-      world_shape: { shape: "Sweep", operation: "Subtract", outline: cutPts[cutPts.length - 1].section, follow: "Upright", rings: "Square", interval: 1, cuts: terrain, blend: CUT_BLEND },
+      world_shape: { shape: "Sweep", operation: "Subtract", outline: cutPts[cutPts.length - 1].section, follow: "Upright", rings: "Square", interval: 1 },
       curve: { closed: false, points: cutPts },
     } });
   }
-  const shape = { shape: "Sweep", outline: points[points.length - 1].section, follow: "Upright", rings: "Square", interval: 1, faces: {}, blend };
-  shape[JOINS] = object.id;
+  const shape = { shape: "Sweep", outline: points[points.length - 1].section, follow: "Upright", rings: "Square", interval: 1, faces: {} };
   kids.push({ name: "level fill " + n, components: { world_shape: shape, curve: { closed: false, points }, material: { asset: GRASS } } });
   return kids;
 }
@@ -1488,13 +1483,10 @@ pw.defineComponent("junction", {
   mouth: pw.float(12, { unit: "m", range: [3, 80], doc: "How far from the junction's centre its roads stop. A road reads this too, so name the junction on the road (junction_1…) as well as here." }),
   radius: pw.float(8, { unit: "m", range: [0, 50], doc: "The corners' radius. A corner too tight for it between two arms shrinks to fit." }),
   depth: pw.float(0.6, { unit: "m", range: [0.05, 5], doc: "How deep the pad goes below the deck." }),
-  blend: pw.float(0, { unit: "m", range: [0, 10], doc: "How far the pad and its verge melt into the ground they join. 0 keeps the pad's edge crisp against its verge, a 6 cm step as along the roads; 3 frays it into the grass." }),
   terrain: pw.object({ doc: "The ground's own shape (its Height Map). The pad clears the ground above it, as the roads do." }),
-  verge_blend: pw.float(1.5, { unit: "m", range: [0, 10], doc: "How far the verge ring melts into the ground below it, as the roads' banks do. (Natural roads have corner shoulders instead, which melt in as their roads do.)" }),
-  ground: pw.object({ doc: "The object whose world shapes the pad is built among (the ground's group), as the roads' ground." }),
 }, {
   build(junction, object) {
-    return lean(buildJunction(junction, object));
+    return inLayers(buildJunction(junction, object));
   },
 });
 
@@ -1568,8 +1560,8 @@ function cross2(p, u, q, w) {
 }
 
 // The arms: every place a named road crosses the mouth circle. Each has its mouth's middle, its heading
-// out of the junction, its half-width to the deck's edge, its verge, its grade going out and its road's
-// blend, all in the junction's space.
+// out of the junction, its half-width to the deck's edge, its verge and its grade going out, all in the
+// junction's space.
 function armsOf(junction, object) {
   const mouth = mouthOf(junction);
   const arms = [];
@@ -1591,9 +1583,8 @@ function armsOf(junction, object) {
           natural: isNatural(ref.components.road),
           road: ref.name, id: ref.id, profile: profileName(ref.components.road ? ref.components.road.profile : "two-lane"), at: d, dir: out ? "out" : "in", u,
           p: f.position, half: prof.deck + prof.kerb, verge: prof.verge,
-          // How it rises going out (its grade), and how far it melts into the ground.
+          // How it rises going out (its grade).
           grade: run > 1e-6 ? way[1] / run : 0,
-          blend: ref.components.road && ref.components.road.blend != null ? ref.components.road.blend : 1.5,
           angle: Math.atan2(f.position[2], f.position[0]),
         });
       }
@@ -1601,7 +1592,7 @@ function armsOf(junction, object) {
   }
   arms.sort((x, y) => x.angle - y.angle);
   // Approaches with turn lanes widen their arm's mouth on the turning side. Traffic coming in drives
-  // against the arm's heading, so its left is the arm's back edge and its right the front edge.
+  // against the arm's heading, so its right is the arm's back edge and its left the front edge.
   for (const field of APPROACH_FIELDS) {
     const ref = object.refs && object.refs[field];
     const a = ref && ref.components.approach;
@@ -1613,7 +1604,7 @@ function armsOf(junction, object) {
     // A left-turn lane opens in the middle of the road (US style, Joe 2026-11-22): the road widens by half
     // a lane each side. A right-turn lane is added on the right edge.
     if (turn === "left" || turn === "both") { arm.wBack = (arm.wBack || 0) + w / 2; arm.wFront = (arm.wFront || 0) + w / 2; }
-    if (turn === "right" || turn === "both") arm.wFront = (arm.wFront || 0) + w;
+    if (turn === "right" || turn === "both") arm.wBack = (arm.wBack || 0) + w;
   }
   return arms;
 }
@@ -1625,7 +1616,7 @@ function outlineOf(arms, widen, radius, reach) {
   const ring = [];
   const n = arms.length;
   // Each arm's two edges, as seen going round: its "back" edge (towards the arm before) and its "front"
-  // edge (towards the arm after), the front being to the left of its heading.
+  // edge (towards the arm after), the front being to the right of its heading.
   const edges = arms.map((arm) => {
     const left = [-arm.u[2], 0, arm.u[0]];
     const hb = arm.half + widen + (arm.wBack || 0), hf = arm.half + widen + (arm.wFront || 0);
@@ -1771,7 +1762,7 @@ function fanOf(arms, plane) {
   const angle = (q) => Math.atan2(q[2], q[0]);
   const turn = (a) => { while (a <= -Math.PI) a += 2 * Math.PI; while (a > Math.PI) a -= 2 * Math.PI; return a; };
   // The mouths' spokes, going round (the arms come sorted by angle; a mouth's back edge comes before its
-  // front, which is to the left of its heading).
+  // front, which is to the right of its heading).
   const mouths = arms.map((arm) => {
     const left = [-arm.u[2], 0, arm.u[0]];
     const h = arm.p[1] + DECK_Y;
@@ -1854,7 +1845,7 @@ function fanOf(arms, plane) {
       if (!sec.arm) {
         // A corner's share stops at the mouth lines of the arms either side: past them, beside the road's
         // deck, the road's own bank and the corner's shoulder take over, and a sliver of flat top left
-        // standing over the falling bank would be rounded into a mound by the ground's blend.
+        // standing over the falling bank would be rounded into a mound where it melts into the ground.
         let cut = part;
         mouths.forEach(([b, f], i) => {
           if (sec.from !== f.q && sec.to !== b.q) return;
@@ -2005,13 +1996,12 @@ function bigArc(R, a1, a2) {
 }
 
 // A flat-topped raised island on the plane: an Extrude with kerb walls and a grass top.
-function islandChild(name, outline2d, top, plane, ground) {
+function islandChild(name, outline2d, top, plane) {
   const ring = outline2d.map(([x, z]) => [x, 0, z]);
   const isl = onPlane(ring, top, plane.b, plane.c, ISLAND_DEPTH);
   const faces = { top: GRASS, bottom: GRASS };
   for (let w = 1; w <= isl.outline.length; w++) faces["wall " + w] = KERB;
-  const shape = { shape: "Extrude", outline: isl.outline, faces, blend: 0 };
-  if (ground) shape[JOINS] = ground;
+  const shape = { shape: "Extrude", outline: isl.outline, faces };
   return { name, position: isl.position, rotation: isl.rotation, scale: [1, ISLAND_DEPTH, 1], components: { world_shape: shape, material: { asset: GRASS } } };
 }
 
@@ -2061,6 +2051,7 @@ function runOf(corner, na, nb) {
 // right going round). Where the room is short the bank is shallower, and if even the shallowest is too
 // wide the part beyond the rolled shoulder is squeezed in. Over a Height Map (`ground`) every bank reaches
 // the ground.
+const LEAST_BANK = 0.2;
 function shoulderSweep(run, heightAt, ground) {
   const pts = [];
   run.forEach((r, i) => {
@@ -2077,10 +2068,12 @@ function shoulderSweep(run, heightAt, ground) {
   const squeezed = (pt, depth) => {
     const out = shoulderOut(pt.n, 0, 0, 0, depth);
     const foot = out[out.length - 1][0];
-    if (foot <= pt.room) return out;
     const keep = out[4][0];                                  // the end of the rolled shoulder
-    const k = Math.max(0.05, (pt.room - keep) / Math.max(0.01, foot - keep));
-    return out.map(([a, b, r], i) => [i > 4 ? keep + (a - keep) * k : Math.min(a, pt.room), b, r]);
+    // The rolled shoulder narrows only where the corner is too tight for it with LEAST_BANK beyond, whatever the
+    // bank's depth, so its line runs smooth where the depth varies; the bank takes what room is left.
+    const s = Math.min(1, pt.room / (keep + LEAST_BANK));
+    const k = Math.min(1, (pt.room - keep * s) / Math.max(0.01, foot - keep));
+    return out.map(([a, b, r], i) => [i > 4 ? keep * s + (a - keep) * k : a * s, b, r]);
   };
   for (const pt of pts) {
     pt.depth = pt.n.depth;
@@ -2145,7 +2138,6 @@ function buildJunction(junction, object) {
   // arm) has no sectors to fan: its top is the plane through its mouth.
   const fan = arms.length >= 2 ? fanOf(arms, plane) : null;
   const H = fan ? fan.H : (q) => y + plane.b * q[0] + plane.c * q[2];
-  const ground = object.refs && object.refs.ground ? object.refs.ground.id : null;
   const verge = arms.reduce((v, arm) => Math.max(v, arm.verge), 0);
   // Junction objects share names; their roads don't share ids.
   const key = [...new Set(arms.map((a) => a.id))].sort().join("+");
@@ -2205,11 +2197,11 @@ function buildJunction(junction, object) {
       const yaw = Math.round(-Math.atan2(arm.u[2], arm.u[0]) * 1800 / Math.PI) / 10;
       const g = rules[i].group, nm = "arm " + (i + 1) + " lights";
       children.push({
-        name: nm + " pole", position: [rd(base[0]), rd(by + 1.6), rd(base[2])], scale: [0.16, 3.2, 0.16],
+        name: nm + " pole", layer: "Structures", position: [rd(base[0]), rd(by + 1.6), rd(base[2])], scale: [0.16, 3.2, 0.16],
         components: { world_shape: { shape: "Cylinder" }, material: { asset: SIGNAL_GREY } },
       });
       children.push({
-        name: nm + " head", position: [rd(base[0]), rd(by + 3.0), rd(base[2])], rotation: [0, yaw, 0], scale: [0.3, 1.0, 0.36],
+        name: nm + " head", layer: "Structures", position: [rd(base[0]), rd(by + 3.0), rd(base[2])], rotation: [0, yaw, 0], scale: [0.3, 1.0, 0.36],
         components: { world_shape: { shape: "Box" }, material: { asset: SIGNAL_GREY } },
       });
       ["red", "amber", "green"].forEach((colour, k) => {
@@ -2252,13 +2244,12 @@ function buildJunction(junction, object) {
   // A flat outline round the middle laid as the top's sectors (fan.pieces, or `sectors`), `drop` below it: one Extrude
   // each, named `name`, `name 2`, …, all grass but their tops, which take `top` (a material and its values
   // for the piece, from its onPlane; null leaves them grass all over).
-  const laid = (ring, drop, name, blend, top, sectors = fan, walls = GRASS) => (sectors ? sectors.pieces(ring, drop) : [{ ring, top: y - drop, b: plane.b, c: plane.c }]).map((pc, k) => {
+  const laid = (ring, drop, name, top, sectors = fan, walls = GRASS) => (sectors ? sectors.pieces(ring, drop) : [{ ring, top: y - drop, b: plane.b, c: plane.c }]).map((pc, k) => {
     const depth = depthUnder(pc.ring, pc.top, pc.b, pc.c);
     const on = onPlane(pc.ring, pc.top, pc.b, pc.c, depth);
     const faces = top ? { bottom: GRASS } : {};
     if (top) for (let w = 1; w <= on.outline.length; w++) faces["wall " + w] = walls;
-    const shape = { shape: "Extrude", outline: on.outline, faces, blend };
-    if (ground) shape[JOINS] = ground;
+    const shape = { shape: "Extrude", outline: on.outline, faces };
     const look = top ? top(on) : { material: { asset: GRASS } };
     return { name: k ? name + " " + (k + 1) : name, position: on.position, rotation: on.rotation, scale: [1, depth, 1], components: Object.assign({ world_shape: shape }, look) };
   });
@@ -2272,14 +2263,14 @@ function buildJunction(junction, object) {
   const padRing = shapeOf(0, OVERLAP);
   // Each piece draws the junction's markings in its own space (they meet to within a few millimetres).
   const onBeds = arms.some((arm) => arm.natural && FORMATION[arm.profile]) && !!groundOf(object);
-  children.push(...laid(padRing, 0, "pad", junction.blend, (on) => ({ material: { asset: PLAIN }, material_values: padMarks(arms, rules, on, round, junction) }), fan, onBeds ? KERB : GRASS));
+  children.push(...laid(padRing, 0, "pad", (on) => ({ material: { asset: PLAIN }, material_values: padMarks(arms, rules, on, round, junction) }), fan, onBeds ? KERB : GRASS));
   // The verge ring: the same outline widened by the verge, a step below the deck, all grass. Inside the
   // pad the pad's deck stands above it; beyond, it meets each road's verge at the same height, and it
-  // melts into the ground below by `verge_blend`, as a road's banks do.
-  const terrainId = object.refs && object.refs.terrain ? object.refs.terrain.id : null;
+  // melts into the ground below, as a road's banks do.
+  const cutting = !!(object.refs && object.refs.terrain);
   // Roads, take two: where an arm's road lays a formation bed, the junction's ground is one flat Extrude under
   // the pad, the arms' merged outline out to each bed's own rim, at the rim's height level across (as the
-  // beds end, level, at their mouths), melting into the ground by the widest bed's blend. It stands in for the
+  // beds end, level, at their mouths), melting into the ground as the beds do. It stands in for the
   // corner shoulders and the verge ring. Its top is the shoulders' dirt (the pad covers the middle); walls grass.
   // Its sectors (`fan`) have their mouth spokes out at the rims, so each mouth's sector is level across the
   // whole bed's end: with the pad's spokes, at the deck's edges, the slab beyond them lay on a corner sector,
@@ -2288,72 +2279,55 @@ function buildJunction(junction, object) {
     const f = arm.natural ? FORMATION[arm.profile] : null;
     if (!f) return null;
     const r = bedTop(profileOf(arm.profile), f, true), [x, top] = r[r.length - 1];
-    // dirt: how far the shoulder's dirt reaches, to where the (filled) ditch's grass starts.
-    return { f, widen: x - deckHalf(arm), dirt: r.find((q) => q[2] === "ditch")[0] - deckHalf(arm), drop: DECK_Y - top };
+    return { widen: x - deckHalf(arm), drop: DECK_Y - top };
   }) : [];
   const formed = beds.filter(Boolean).sort((a, b) => b.widen - a.widen)[0] || null;
   if (formed) {
     // An arm with no bed (a road built the old way) takes the widest bed's widening, as it did before.
     formed.arms = arms.map((arm, i) => Object.assign({}, arm, { half: deckHalf(arm) + (beds[i] ? beds[i].widen : formed.widen) }));
     formed.fan = arms.length >= 2 ? fanOf(formed.arms, plane) : null;
-    formed.dirt = Math.max(...beds.filter(Boolean).map((bed) => bed.dirt));
-    formed.dirtArms = arms.map((arm, i) => Object.assign({}, arm, { half: deckHalf(arm) + (beds[i] ? beds[i].dirt : formed.dirt) }));
   }
-  if (terrainId) {
+  // The outline of those arms, its corners `w` outside the pad's.
+  const ringOf = (wideArms, w, along) => round ? roundaboutOutline(wideArms, 0, outer + w, flareR - w, along) : outlineOf(wideArms, 0, junction.radius - w, along);
+  if (cutting) {
     // The pad clears the ground above it out to the arms' shoulders, as the roads do.
-    const reachOut = formed ? formed.widen : arms.reduce((v, arm) => {
+    const reachOut = arms.reduce((v, arm) => {
       const pr = profileOf(arm.profile);
       return Math.max(v, arm.natural ? pr.natural.edge + LIP[0] + pr.natural.shoulder : pr.verge);
     }, 0);
     // It reaches CUT_REACH along each arm, well into the arm's own cutting, so no sliver of ground is
     // left standing between the two.
-    // On the fitted plane, CUT_BELOW under the top, or further where a sector of the top sinks below it.
-    const cutRing = shapeOf(reachOut, CUT_REACH);
-    // Only the pad's own outline counts: further out along an arm the top is that road's, whose own cutting
+    // On the fitted plane, `under` the top, or further where a sector of the top sinks below it.
+    // On formation beds it is the slab's own outline, CLEAR_INSET inside its sides, and under the slab's top.
+    const cutRing = formed
+      ? ringOf(formed.arms.map((arm) => Object.assign({}, arm, { half: arm.half - CLEAR_INSET })), formed.widen - CLEAR_INSET, CUT_REACH)
+      : shapeOf(reachOut, CUT_REACH);
+    const under = CUT_BELOW + (formed ? formed.drop : 0);
+    // Only the pad's (or slab's) own outline counts: further out along an arm the top is that road's, whose own cutting
     // takes over, and a steep arm read there would sink the whole cut and leave a pit by its corners.
-    const sinks = Math.max(0, ...padRing.map((q) => y + plane.b * q[0] + plane.c * q[2] - H(q)));
-    const cut = onPlane(cutRing, y - CUT_BELOW - sinks + CUT_H, plane.b, plane.c, CUT_H);
-    // Before the pad: where the ground and its Height Map are one object, the cut and the pad come to one
-    // place in that group and are built in the document's order (Playweft, "Cutting from outside the
-    // group"), and a cut after the pad shaved its top 8 cm off (CUT_BELOW): a step at every roundabout
-    // entry where the corner shoulders stand at deck height.
-    children.splice(children.findIndex((c) => c.name === "pad"), 0, {
+    const topRing = formed ? ringOf(formed.arms, formed.widen, OVERLAP) : padRing, topAt = formed && formed.fan ? formed.fan.H : H;
+    const sinks = Math.max(0, ...topRing.map((q) => y + plane.b * q[0] + plane.c * q[2] - topAt(q)));
+    // The floor is what cuts at the rim, and on a slope an Extrude's bottom stands off to the side of its top
+    // (it is square to its plane): the outline is moved back by that, so the floor lands on cutRing.
+    const slant = Math.hypot(plane.b, 1, plane.c), back = CUT_H / slant;
+    const topOfCut = cutRing.map((q) => [q[0] - plane.b * back, 0, q[2] - plane.c * back]);
+    const cut = onPlane(topOfCut, y - under - sinks + CUT_H * slant, plane.b, plane.c, CUT_H);
+    children.push({
       name: "clear",
       position: cut.position, rotation: cut.rotation, scale: [1, CUT_H, 1],
-      components: { world_shape: { shape: "Extrude", operation: "Subtract", outline: cut.outline, cuts: terrainId, blend: CUT_BLEND } },
+      components: { world_shape: { shape: "Extrude", operation: "Subtract", outline: cut.outline } },
     });
   }
   if (formed) {
-    // Grass out to the rims, as the beds' filled ditches are at their ends, and the shoulders' dirt on it out to
-    // where each bed's own dirt stops, DIRT_LIFT proud so it is the surface there: one slab all dirt read a
-    // metre wider each side than the road coming into it.
-    const ringOf = (wideArms, w) => round ? roundaboutOutline(wideArms, 0, outer + w, flareR - w, OVERLAP) : outlineOf(wideArms, 0, junction.radius - w, OVERLAP);
-    const rim = ringOf(formed.arms, formed.widen);
-    children.push(...laid(rim, formed.drop, "formation", formed.f.blend, null, formed.fan));
-    // Its rim rolls down into the ground along each corner as the beds' verges do past theirs (rimRoll), so
-    // where a bed's level end meets the slab both roll alike: no upright wall on either.
-    const groundAt = (qs) => (reach ? reach.at(qs).map((g) => (g ? g.height : null)) : qs.map(() => null));
-    // The slab's top: its sectors' (fanOf), or on a dead end, which has none, the fitted plane's, as `laid` lays it.
-    const slabTop = formed.fan ? (q) => formed.fan.H(q) - formed.drop : (q) => y - formed.drop + plane.b * q[0] + plane.c * q[2];
-    rim.corners.forEach((corner, i) => {
-      const run = corner.points.map((q) => [q[0], slabTop(q), q[2]]);
-      // A corner that meets in a point (two flares crossing) gets a roll each side of the point.
-      const parts = corner.split ? [run.slice(0, corner.split + 1), run.slice(corner.split)] : [run];
-      parts.forEach((part, k) => {
-        const roll = rimRoll(part, isFinite(corner.radius) ? 0.8 * corner.radius : Infinity, ROLL, groundAt);
-        if (!roll) return;
-        roll.shape.blend = formed.f.blend;
-        if (ground) roll.shape[JOINS] = ground;
-        children.push({ name: "formation roll " + (i + 1) + (parts.length > 1 ? "ab"[k] : ""), components: { world_shape: roll.shape, curve: roll.curve, material: { asset: GRASS } } });
-      });
-    });
-    children.push(...laid(ringOf(formed.dirtArms, formed.dirt), formed.drop - DIRT_LIFT, "formation dirt", formed.f.blend, () => ({ material: { asset: KERB } }), formed.fan));
+    // The beds' shoulders' dirt out to the rims, as the beds' level ends are, on grass walls; its rim melts into
+    // the ground as theirs do.
+    children.push(...laid(ringOf(formed.arms, formed.widen, OVERLAP), formed.drop, "formation", () => ({ material: { asset: KERB } }), formed.fan));
   } else if (arms.some((arm) => arm.natural)) {
     // Natural shoulders: along each corner, from one arm's mouth round to the next, a Sweep of the
     // same rolled shoulder the arms have, starting at the pad's edge, so pad and road edges are one. It
     // starts as the one arm's shoulder and ends as the next's, so it meets each road's own at its mouth
     // (a corner between a back lane and a two-lane road is narrower at one end than the other), and it
-    // melts into the ground as those roads do: the smaller of their two blends.
+    // melts into the ground as those roads do.
     padRing.corners.forEach((corner, i) => {
       const a = arms[corner.from], b = arms[(corner.from + 1) % arms.length];
       const run = runOf(corner, profileOf(a.profile).natural, profileOf(b.profile).natural);
@@ -2362,13 +2336,11 @@ function buildJunction(junction, object) {
       parts.forEach((part, k) => {
         const sh = shoulderSweep(part, H, reach);
         if (!sh) return;
-        sh.shape.blend = Math.min(a.blend, b.blend);
-        if (ground) sh.shape[JOINS] = ground;
         children.push({ name: "shoulder " + (i + 1) + (parts.length > 1 ? "abc"[k] : ""), components: { world_shape: sh.shape, curve: sh.curve, material: { asset: PLAIN } } });
       });
     });
   } else if (verge > 0) {
-    children.push(...laid(shapeOf(verge, OVERLAP), VERGE_STEP, "verge", junction.verge_blend, null));
+    children.push(...laid(shapeOf(verge, OVERLAP), VERGE_STEP, "verge", null));
   }
   if (round) {
     // The island in the middle, and a splitter island in each arm's mouth along its centre line, from
@@ -2376,7 +2348,7 @@ function buildJunction(junction, object) {
     const islandR = junction.island > 0 ? junction.island : 8;
     const disc = [];
     for (let k = 0; k < 32; k++) disc.push([Math.cos(k * Math.PI / 16) * islandR, Math.sin(k * Math.PI / 16) * islandR]);
-    children.push(islandChild("island", disc, y + ISLAND_UP, plane, ground));
+    children.push(islandChild("island", disc, y + ISLAND_UP, plane));
     arms.forEach((arm, i) => {
       const left = [-arm.u[2], 0, arm.u[0]];
       const at = (d, across) => add(add(arm.p, scaled(arm.u, d - mouthOf(junction))), scaled(left, across));
@@ -2388,7 +2360,7 @@ function buildJunction(junction, object) {
         pts.push(at(c0 + Math.cos(a) * w0, Math.sin(a) * w0));
       }
       pts.push(at(d1, -0.3), at(d1 + 0.3, 0), at(d1, 0.3));
-      children.push(islandChild("splitter " + (i + 1), pts.map((q) => [q[0], q[2]]), y + ISLAND_UP, plane, ground));
+      children.push(islandChild("splitter " + (i + 1), pts.map((q) => [q[0], q[2]]), y + ISLAND_UP, plane));
     });
   }
   return children;
@@ -2411,12 +2383,10 @@ pw.defineComponent("slip", {
   at: pw.float(0, { unit: "m", doc: "Where along the main road the slip starts: the taper's thin end for an off-ramp, the ramp mouth for an on-ramp." }),
   taper: pw.float(60, { unit: "m", range: [5, 300], doc: "How long the lane takes to grow from nothing to full width." }),
   parallel: pw.float(40, { unit: "m", range: [0, 300], doc: "How long it runs on at full width beside the main road." }),
-  blend: pw.float(-1, { unit: "m", range: [-1, 10], doc: "How far the taper melts into the ground; -1 takes the main road's." }),
   terrain: pw.object({ doc: "The ground's own shape (its Height Map): where the main road cuts the ground, the taper does too." }),
-  ground: pw.object({ doc: "The object whose world shapes the slip is built among (the ground's group), as the roads' ground." }),
 }, {
   build(slip, object) {
-    return lean(buildSlip(slip, object));
+    return inLayers(buildSlip(slip, object));
   },
 });
 
@@ -2453,8 +2423,8 @@ function throughMatrix(curve, m) {
 // a deck strip from just inside the main road's deck out to e + w, then a verge a step lower and a bank
 // down into the ground, as a road's own section. The bank runs `deep` metres down (at least the profile's
 // depth) and the bottom lies no higher than `bottom`, when given. Answers the outline and each band's role.
-function taperSection(p, e, w, mirror, natural, deep, bottom) {
-  if (natural) return taperNatural(p, e, w, mirror, deep, bottom);
+function taperSection(p, e, w, mirror, natural, deep, bottom, level) {
+  if (natural) return taperNatural(p, e, w, mirror, deep, bottom, level);
   const y = DECK_Y, vy = y - VERGE_STEP, depth = deep > p.depth ? deep : p.depth;
   const floor = Math.min(bottom === undefined ? Infinity : bottom, -depth);
   const inner = e - 0.3, out = e + w, vout = out + p.verge, foot = vout + depth * p.slope;
@@ -2469,9 +2439,10 @@ function taperSection(p, e, w, mirror, natural, deep, bottom) {
 }
 
 // The taper's section for a natural main road: its deck carries on the main road's crossfall out to
-// e + w, then the same edge strip, rolled shoulder and bank as the road's own.
-function taperNatural(p, e, w, mirror, deep, bottom) {
-  const n = p.natural, cf = n.crossfall, depth = deep > n.depth ? deep : n.depth;
+// e + w, then the same edge strip, rolled shoulder and bank as the road's own. `level`: with no crossfall, as
+// the road's own section is at a junction's mouth.
+function taperNatural(p, e, w, mirror, deep, bottom, level) {
+  const n = p.natural, cf = level ? 0 : n.crossfall, depth = deep > n.depth ? deep : n.depth;
   const floor = Math.min(bottom === undefined ? Infinity : bottom, -depth);
   const yAt = (x) => DECK_Y - x * cf;
   const inner = e - 0.3, out = e + w;
@@ -2490,19 +2461,21 @@ function taperNatural(p, e, w, mirror, deep, bottom) {
 }
 
 // How far across a taper's bank toe stands at depth `t` (unmirrored: on the right).
-function taperToe(p, e, w, natural, t) {
+function taperToe(p, e, w, natural, t, level) {
   if (!natural) return e + w + p.verge + Math.max(t, p.depth) * p.slope;
-  const n = p.natural, out = e + w;
-  const sh = shoulderOut(n, out, DECK_Y - out * n.crossfall, n.crossfall, Math.max(t, n.depth));
+  const n = p.natural, out = e + w, cf = level ? 0 : n.crossfall;
+  const sh = shoulderOut(n, out, DECK_Y - out * cf, cf, Math.max(t, n.depth));
   return sh[sh.length - 1][0];
 }
 
 // A widening lane's sections (a slip's taper, a turn lane) at its `points`, each `widths[i]` wide, the bank
-// reaching the ground: the points' sections are replaced. One bottom for them all, the lowest.
-function reachTaper(ground, points, p, e, widths, mirror, natural) {
+// reaching the ground: the points' sections are replaced. One bottom for them all, the lowest. `edges`: how
+// far across the lane starts at each point, the road's own edge there. `levels`: which
+// points are level, at a junction's mouth (none, if it isn't given).
+function reachTaper(ground, points, p, edges, widths, mirror, natural, levels = []) {
   const frames = pointFrames(points), sign = mirror ? -1 : 1;
-  const { deep, low } = fitBanks(ground, frames, [(i, t) => sign * taperToe(p, e, widths[i], natural, t)], natural ? p.natural.depth : p.depth, false);
-  points.forEach((q, i) => { q.section = taperSection(p, e, widths[i], mirror, natural, deep[i][0], low).outline; });
+  const { deep, low } = fitBanks(ground, frames, [(i, t) => sign * taperToe(p, edges[i], widths[i], natural, t, levels[i])], natural ? p.natural.depth : p.depth, false);
+  points.forEach((q, i) => { q.section = taperSection(p, edges[i], widths[i], mirror, natural, deep[i][0], low, levels[i]).outline; });
 }
 
 // A taper's cutting: under the taper's top surface by CUT_BELOW from inside the main road's deck out to
@@ -2527,7 +2500,7 @@ function taperCut(p, e, w, mirror, natural) {
 }
 
 // The road builder's own tools, for the ramp-meeting helper (road/ramp_meet.ts), which can't import them.
-const MEET = { profileOf, profileName, MARKS, isNatural, throughMatrix, measure, piece, finer, nearestAlong, topChain, DECK_Y, GRASS, JOINS, CUT_BELOW, CUT_H };
+const MEET = { profileOf, profileName, MARKS, isNatural, throughMatrix, measure, piece, finer, nearestAlong, topChain, DECK_Y, GRASS, CUT_BELOW, CUT_H };
 
 function buildSlip(slip, object) {
   const main = object.refs && object.refs.main;
@@ -2542,7 +2515,7 @@ function buildSlip(slip, object) {
   const e = mp.deck + mp.kerb, width = 2 * rp.deck;
   // The taper's outer shoulder is the ramp's: the lane it adds is the ramp's lane, and the ramp ends against it
   // at the mouth. With the main road's own (a freeway's 1 m edge strip and 2 m roll against a slip road's 0.3 m
-  // and 1.2 m) the taper's tarmac strip stood over the ramp's grass there, and the blend rounded it into a lump
+  // and 1.2 m) the taper's tarmac strip stood over the ramp's grass there, and the melt rounded it into a lump
   // under the edge line. The deck keeps the main road's cross-slope. Without a natural ramp road, the main road's.
   const tp = ramp && ramp.components.road && isNatural(ramp.components.road) && nat
     ? Object.assign({}, mp, { natural: Object.assign({}, rp.natural, { crossfall: mp.natural.crossfall }) })
@@ -2583,7 +2556,7 @@ function buildSlip(slip, object) {
     }
     for (const q of pts) points.push(q);
   }
-  if (reach) reachTaper(reach, points, tp, e, points.map((q) => q._w), mirror, nat);
+  if (reach) reachTaper(reach, points, tp, points.map(() => e), points.map((q) => q._w), mirror, nat);
   const { outline, roles } = taperSection(tp, e, width, mirror, nat);
   const faces = {};
   roles.forEach((role, i) => {
@@ -2591,11 +2564,8 @@ function buildSlip(slip, object) {
     else if (role === "kerb") faces["band " + (i + 1)] = KERB;
   });
   faces["start"] = faces["end"] = GRASS;
-  const ground = object.refs && object.refs.ground ? object.refs.ground.id : null;
-  const blend = slip.blend >= 0 ? slip.blend : main.components.road.blend != null ? main.components.road.blend : 1.5;
   const interval = main.components.road.interval > 0 ? main.components.road.interval : 2;
-  const shape = { shape: "Sweep", outline, follow: "Upright", rings: "Square", interval, faces, blend };
-  if (ground) shape[JOINS] = ground;
+  const shape = { shape: "Sweep", outline, follow: "Upright", rings: "Square", interval, faces };
   // The ramp mouth: the middle of the full-width lane where the ramp road meets it.
   const mouthAt = (kind === "off-ramp") === (travel > 0) ? to : from;
   const sgn = mirror ? -1 : 1;
@@ -2608,12 +2578,12 @@ function buildSlip(slip, object) {
   const widths = points.map((q) => q._w);
   for (const q of points) delete q._w;
   // Where the main road cuts the ground, so does the taper, widening with it.
-  const terrain = object.refs && object.refs.terrain ? object.refs.terrain.id : null;
+  const cutting = !!(object.refs && object.refs.terrain);
   const cutKids = [];
-  if (terrain) {
+  if (cutting) {
     // The cut runs on MOUTH_CUT metres past the mouth at full width, back along the main road. Ending square at
     // the mouth, as the ramp's own cut does, it left a sliver of ground standing between the two (the main road
-    // and the ramp meet at a slight angle), and the ramp's blend pulled its deck up over it: a tarmac hump and a
+    // and the ramp meet at a slight angle), and the ramp's melt pulled its deck up over it: a tarmac hump and a
     // hooked edge line just before the mouth on Home Farm's On-ramp.
     // Only with a ramp road: without one, nothing meets the mouth and the cut would notch the ground past it.
     const mouthStart = (kind === "off-ramp") !== (travel > 0);   // the mouth is the taper's start
@@ -2636,27 +2606,23 @@ function buildSlip(slip, object) {
     cutKids.push({
       name: "clear",
       components: {
-        world_shape: { shape: "Sweep", operation: "Subtract", outline: taperCut(tp, e, width, mirror, nat), follow: "Upright", rings: "Square", interval: 1, cuts: terrain, blend: CUT_BLEND },
+        world_shape: { shape: "Sweep", operation: "Subtract", outline: taperCut(tp, e, width, mirror, nat), follow: "Upright", rings: "Square", interval: 1 },
         curve: { closed: false, points: cutPts },
       },
     });
   }
   // The ramp road, measured once for the tilt and the gore both.
   const R = rampOf(object, kind, MEET);
-  const tilt = rampTilt(object, R, main, mp, path, Math.max(0, from - 200), Math.min(m.total, to + 50), MEET);
+  const tilt = rampTilt(R, main, mp, path, Math.max(0, from - 200), Math.min(m.total, to + 50), MEET);
   // The paved gore between the ramp and the main road, where they close to a point at the mouth.
-  const shapeOf = (outline, goreFaces) => {
-    const s = { shape: "Sweep", outline, follow: "Upright", rings: "Square", interval, faces: goreFaces, blend };
-    if (ground) s[JOINS] = ground;
-    return s;
-  };
-  const gore = buildGore(R, main, mp, m, path, mouthAt, e, sgn, terrain, shapeOf, MEET);
+  const shapeOf = (outline, goreFaces) => ({ shape: "Sweep", outline, follow: "Upright", rings: "Square", interval, faces: goreFaces });
+  const gore = buildGore(R, main, mp, m, path, mouthAt, e, sgn, cutting, shapeOf, MEET);
   return cutKids.concat(gore, tilt ? [tilt] : [], [
     {
       name: "taper",
       components: {
         world_shape: shape, curve: { closed: false, points }, material: { asset: mp.material },
-        // Its edge line and the chevrons at its thin end (materials/road_deck.material.wgsl, role 3), in
+        // Its edge line (materials/road_deck.material.wgsl, role 3), in
         // the main road's u (from this taper's start) and across.
         material_values: {
           role: 3, taper_e: [e, mirror ? -1 : 1, 0, 0],
@@ -2700,13 +2666,12 @@ pw.defineComponent("approach", {
   road: pw.object({ doc: "The arm's road." }),
   dir: pw.oneOf("in", "out", { doc: "Which of the road's arms at the junction: in where going forward along the road enters it, out where it leaves." }),
   turn: pw.oneOf("none", "left", "right", "both", { doc: "Turn lanes: on the incoming traffic's left, right or both sides." }),
-  length: pw.float(40, { unit: "m", range: [5, 200], doc: "How long the full-width turn lane runs before the mouth." }),
+  length: pw.float(40, { unit: "m", range: [10, 200], doc: "How long the full-width turn lane runs before the mouth: at least the 10 m the road levels out over." }),
   taper: pw.float(20, { unit: "m", range: [5, 200], doc: "How long it takes to widen to full width." }),
-  ground: pw.object({ doc: "The ground's group, as the roads' ground." }),
   terrain: pw.object({ doc: "The ground's own shape (its Height Map), as the road's terrain: the turn lanes' banks reach it." }),
 }, {
   build(approach, object) {
-    return lean(buildApproach(approach, object));
+    return inLayers(buildApproach(approach, object));
   },
 });
 
@@ -2728,11 +2693,12 @@ function buildApproach(approach, object) {
   const g = gaps[0];
   const dm = dir === "in" ? g[0] : g[1];
   if ((dir === "in" && dm <= 0.01) || (dir === "out" && dm >= m.total - 0.01)) return [];
-  const e = p.deck + p.kerb, w = p.deck, len = approach.length, tap = approach.taper;
-  // Stations along the road, from far to the mouth (and 0.5 m on into the pad).
+  const e = p.deck + p.kerb, w = p.deck, len = Math.max(EASE, approach.length), tap = approach.taper;
+  // Stations along the road, from far to the mouth (and 0.5 m on into the pad): [distance, width, level]. Over
+  // the last EASE metres it eases to level, as the road and the pocket do, or their edges stand out of it.
   const stations = dir === "in"
-    ? [[dm - len - tap, THIN], [dm - len, w], [dm + OVERLAP, w]]
-    : [[dm - OVERLAP, w], [dm + len, w], [dm + len + tap, THIN]];
+    ? [[dm - len - tap, THIN, false], [dm - len, w, false], [dm - EASE, w, false], [dm + OVERLAP, w, true]]
+    : [[dm - OVERLAP, w, true], [dm + EASE, w, false], [dm + len, w, false], [dm + len + tap, THIN, false]];
   for (const st of stations) st[0] = Math.max(0, Math.min(m.total, st[0]));
   // Incoming traffic drives forward along the road on an "in" arm, backward on an "out" arm; its left
   // is the road's left (−across) on "in", the road's right on "out".
@@ -2741,11 +2707,9 @@ function buildApproach(approach, object) {
   const sides = [];
   const pocket = turn === "left" || turn === "both";
   if (turn === "right" || turn === "both") sides.push(dir === "in" ? "right" : "left");
-  const ground = object.refs && object.refs.ground ? object.refs.ground.id : null;
   // Over a Height Map the lanes' banks reach the ground, with a section at least every REACH_EVERY metres.
   const reach = groundOf(object);
   const pieceOf = (d0, d1) => (reach ? finer(piece(m, d0, d1), REACH_EVERY) : piece(m, d0, d1));
-  const blend = road.components.road && road.components.road.blend != null ? road.components.road.blend : 1.5;
   // The line across the turn lane and its arrows (materials/road_deck.material.wgsl, role 4), in the
   // road's u from the lane's start: traffic drives along +u on an "in" arm, -u on an "out" arm.
   const dirSign = dir === "in" ? 1 : -1;
@@ -2770,12 +2734,13 @@ function buildApproach(approach, object) {
     };
     const points = [];
     for (let k = 0; k + 1 < stations.length; k++) {
-      const [d0, w0] = stations[k], [d1, w1] = stations[k + 1];
+      const [d0, w0, l0] = stations[k], [d1, w1, l1] = stations[k + 1];
       if (d1 - d0 < 0.01) continue;
       const pts = pieceOf(d0, d1);
       if (points.length) { points[points.length - 1].handle_out = pts[0].handle_out; pts.shift(); }
-      else pts[0]._w = w0;
+      else { pts[0]._w = w0; pts[0]._lvl = l0; }
       pts[pts.length - 1]._w = w1;
+      pts[pts.length - 1]._lvl = l1;
       for (let i = 0; i + 1 < pts.length; i++) {
         if (pts[i]._w !== undefined) continue;
         const f = (nearestAlong(m, pts[i].position, d0, d1) - d0) / (d1 - d0);
@@ -2783,10 +2748,12 @@ function buildApproach(approach, object) {
       }
       for (const q of pts) points.push(q);
     }
-    const widths = points.map((q) => q._w);
-    for (const q of points) delete q._w;
-    if (reach) reachTaper(reach, points, p, e + shift, widths, mirror, nat);
-    else points.forEach((q, i) => { q.section = taperSection(p, e + shift, widths[i], mirror, nat).outline; });
+    const widths = points.map((q) => q._w), levels = points.map((q) => !!(nat && EASE_LOFT && q._lvl));
+    for (const q of points) { delete q._w; delete q._lvl; }
+    // It starts at the road's own edge and moves out with it as the pocket opens, over the same taper.
+    const edges = widths.map((x) => e + shift * Math.max(0, Math.min(1, (x - THIN) / (w - THIN))));
+    if (reach) reachTaper(reach, points, p, edges, widths, mirror, nat, levels);
+    else points.forEach((q, i) => { q.section = taperSection(p, edges[i], widths[i], mirror, nat, undefined, undefined, levels[i]).outline; });
     const { outline, roles } = taperSection(p, e + shift, w, mirror, nat);
     const faces = {};
     roles.forEach((role, i) => {
@@ -2794,10 +2761,9 @@ function buildApproach(approach, object) {
       else if (role === "kerb") faces["band " + (i + 1)] = KERB;
     });
     faces["start"] = faces["end"] = GRASS;
-    // The end at the mouth is inside the pad: tarmac, so no grass shows where the blend rounds the joint.
+    // The end at the mouth is inside the pad: tarmac, so no grass shows where the melt rounds the joint.
     delete faces[dir === "in" ? "end" : "start"];
-    const shape = { shape: "Sweep", outline, follow: "Upright", rings: "Square", interval: 1, faces, blend };
-    if (ground) shape[JOINS] = ground;
+    const shape = { shape: "Sweep", outline, follow: "Upright", rings: "Square", interval: 1, faces };
     return { name: "turn lane " + side, components: { world_shape: shape, curve: { closed: false, points }, material: { asset: p.material }, material_values: marks } };
   });
   if (pocket) {
@@ -2850,8 +2816,7 @@ function buildApproach(approach, object) {
       // With a fit, its shared outline is its first point's (every point carries one of the fitted shape).
       const outline = reach ? points[0].section : own;
       delete faces.start; delete faces.end;           // its ends sit on the road and in the pad: tarmac
-      const shape = { shape: "Sweep", outline, follow: "Upright", rings: "Square", interval: 1, faces, blend };
-      if (ground) shape[JOINS] = ground;
+      const shape = { shape: "Sweep", outline, follow: "Upright", rings: "Square", interval: 1, faces };
       const u0 = st[0][0];
       const laneW = marks0[0];
       out.push({

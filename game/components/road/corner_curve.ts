@@ -1,6 +1,5 @@
 // Curves along a junction's corners (components/road.ts): a run of points made into a curve whose arcs stay
-// true circles, and the rolled grass edge a junction's formation slab gets along each corner. A helper, not a
-// component file: road.ts hands it what it needs, since a helper can't import a file that defines components.
+// true circles. A helper, not a component file, since a helper can't import a file that defines components.
 
 const r3 = (a) => [Math.round(a[0] * 1000) / 1000, Math.round(a[1] * 1000) / 1000, Math.round(a[2] * 1000) / 1000];
 const rd = (a, places) => { const k = 10 ** places; return [Math.round(a[0] * k) / k, Math.round(a[1] * k) / k, Math.round(a[2] * k) / k]; };
@@ -66,50 +65,4 @@ export function arcCurve(ps) {
     return { position: r3(q), handle_in: rh(handle(i - 1, -1)), handle_out: rh(handle(i + 1, 1)) };
   });
   return { points, heads };
-}
-
-// The rolled verge along a junction's formation slab, from one arm's mouth round the corner to the next: a
-// Sweep along the slab's rim at its top's height (`ps`, going round with the slab on the right), whose section
-// starts half a metre in on the slab and rolls down outward by `roll` ([across, down] steps, as the beds' own
-// verges roll past their rims), then straight down until it is buried under the ground. A level bed end and
-// the corner beside it then roll alike, so neither stands as a wall where the slab meets it: an Extrude can't
-// round its own edge (Playweft, "outline-bevel"), and the ground's blend only fills hollows. Where an arc's
-// `room` is less than the roll's reach the roll is narrowed to fit, so it never folds. `groundAt` answers the
-// ground's height (or null) under each of a list of [x, z]. Null when the run is too short for a curve.
-const BURY = 0.5;            // how far under the ground the roll's foot reaches
-const LEAST_DEPTH = 1;       // and at least this far under its top
-export function rimRoll(run, room, roll, groundAt) {
-  const ps = [];
-  run.forEach((p, i) => {
-    const prev = ps[ps.length - 1];
-    if (prev && Math.hypot(p[0] - prev[0], p[2] - prev[2]) < 0.2) {
-      if (i === run.length - 1 && ps.length > 1) ps[ps.length - 1] = p;   // the run's end (a mouth) wins
-      return;
-    }
-    ps.push(p);
-  });
-  if (ps.length < 2) return null;
-  const reachOut = roll.reduce((s, [dx]) => s + dx, 0);
-  const k = Math.min(1, room / reachOut);
-  const steps = [[0, 0]];
-  for (const [dx, dy] of roll) { const [x, y] = steps[steps.length - 1]; steps.push([x + dx * k, y - dy]); }
-  const foot = steps[steps.length - 1];
-  const { points, heads } = arcCurve(ps);
-  // The roll is on the run's left: its foot stands `foot[0]` out that way.
-  const feet = ps.map((p, i) => [p[0] - heads[i][1] * foot[0], p[2] + heads[i][0] * foot[0]]);
-  const under = groundAt(feet), at = groundAt(ps.map((p) => [p[0], p[2]]));
-  const r3o = (a) => [Math.round(a[0] * 1000) / 1000, Math.round(a[1] * 1000) / 1000];
-  points.forEach((q, i) => {
-    const lows = [under[i], at[i]].filter((g) => g !== null && g !== undefined);
-    const bottom = -Math.max(LEAST_DEPTH, ...lows.map((g) => ps[i][1] - g + BURY));
-    // Outward positive, round from the bottom on the slab's side: then mirrored onto the run's left.
-    const out = [[-0.5, bottom], [foot[0], bottom]];
-    for (let s = steps.length - 1; s >= 0; s--) out.push(steps[s]);
-    out.push([-0.5, 0]);
-    q.section = out.map(([a, b]) => [-a, b]).reverse().map(r3o);
-  });
-  return {
-    shape: { shape: "Sweep", outline: points[0].section, follow: "Upright", rings: "Square", interval: 1 },
-    curve: { closed: false, points },
-  };
 }

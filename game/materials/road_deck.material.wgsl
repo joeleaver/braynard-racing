@@ -477,7 +477,7 @@ fn surface(s: SurfaceIn) -> Surface {
     ypaint = max(ypaint, nose(along, across, params.nose_a, aa));
     ypaint = max(ypaint, nose(along, across, params.nose_b, aa));
 
-    // A slip road's taper: its outer edge line where it is wide enough, chevrons where it is narrow.
+    // A slip road's taper: its outer edge line, until it runs into the main road's shoulder.
     if params.role > 2.5 && params.role < 3.5 {
         let e = params.taper_e.x;
         let into = across * params.taper_e.y - e;
@@ -487,11 +487,8 @@ fn surface(s: SurfaceIn) -> Surface {
         } else {
             w = mix(params.taper_w2.y, params.taper_w2.w, clamp((along - params.taper_w2.x) / max(params.taper_w2.z - params.taper_w2.x, 0.01), 0.0, 1.0));
         }
-        if w > 1.5 {
+        if w > 0.6 {
             paint = max(paint, stroke(into - (w - 0.45), 0.075, aa));
-        }
-        if w < 1.8 && into > 0.0 && into < w - 0.3 {
-            paint = max(paint, chevrons(along, into - w * 0.5, 2.0, aa));
         }
     }
 

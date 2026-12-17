@@ -2,7 +2,7 @@
 // stretch tilted to the main road's cross-slope ("ramp tilt"), and the paved gore between the two
 // ("gore"). A helper, not a component file: road.ts hands it the road builder's own tools in `L`
 // (profileOf, profileName, MARKS, isNatural, throughMatrix, measure, piece, finer, nearestAlong, topChain,
-// DECK_Y, GRASS, JOINS, CUT_BELOW, CUT_H), since a helper can't import a file that defines components.
+// DECK_Y, GRASS, CUT_BELOW, CUT_H), since a helper can't import a file that defines components.
 
 const r3 = (v) => Math.round(v * 1000) / 1000;
 
@@ -109,7 +109,7 @@ function tiltAt(R, mainAt, along, L) {
 // road's surface (never lowered: where the ramp stands above the main road it stays as it is), its far
 // edge and its crown as the ramp's own. Nothing is laid where no raise is needed.
 const TILT_RUN = 40, TILT_UP = 0.01, TILT_MAX = 0.3, TILT_STEP = 4;
-export function rampTilt(object, R, main, mp, mpath, w0, w1, L) {
+export function rampTilt(R, main, mp, mpath, w0, w1, L) {
   if (!R) return null;
   const run = Math.min(TILT_RUN, R.rm.total - 1);
   if (run < 5) return null;
@@ -135,17 +135,14 @@ export function rampTilt(object, R, main, mp, mpath, w0, w1, L) {
   R.tilted = [d0, d1];
   const faces = { "band 1": L.GRASS, "band 2": L.GRASS, "band 5": L.GRASS };
   const ramp = R.ramp;
-  const blend = ramp.components.road.blend != null ? ramp.components.road.blend : 1.5;
   const interval = ramp.components.road.interval > 0 ? ramp.components.road.interval : 2;
-  const shape = { shape: "Sweep", outline: points[points.length - 1].section, follow: "Upright", rings: "Square", interval, faces, blend };
-  const ground = object.refs && object.refs.ground ? object.refs.ground.id : null;
-  if (ground) shape[L.JOINS] = ground;
+  const shape = { shape: "Sweep", outline: points[points.length - 1].section, follow: "Upright", rings: "Square", interval, faces };
   return { name: "ramp tilt", components: { world_shape: shape, curve: { closed: false, points }, material: { asset: R.rp.material } } };
 }
 
 // ---- The gore ------------------------------------------------------------------------------------
 // A ramp meets its main road at a tangent, so the ground between them closes to a point at the mouth.
-// Left as grass, it thinned to a sliver under both decks' blends, which rounded it into a ridge and a seam
+// Left as grass, it thinned to a sliver where both decks melted into it, which rounded it into a ridge and a seam
 // (Home Farm's On-ramp, 2026-12-15). As on US freeways (MUTCD), that narrow end is paved instead: a flat
 // tarmac wedge from the main road's deck edge to the ramp's lane edge, from the mouth back to where the
 // two are GORE_W metres apart, its ground cut away under it, with white chevrons pointing at the nose
@@ -236,8 +233,9 @@ function goreCutOutline(top, mirror, L) {
 // ("gore clear"); none when the ramp doesn't come within GORE_W of the main road's deck. `R` is the ramp
 // (rampOf); `m` and `mpath` are the main road's curve measured and as a path, in the slip's space;
 // `mouthAt` is where along it the ramp meets the lane, `e` its deck's edge and `sgn` the slip's side
-// (+1 right). `shapeOf(outline, faces)` makes the Sweep as the taper's (its blend, interval and ground).
-export function buildGore(R, main, mp, m, mpath, mouthAt, e, sgn, terrain, shapeOf, L) {
+// (+1 right); `cutting`, whether it clears the ground. `shapeOf(outline, faces)` makes the Sweep as the
+// taper's (its interval).
+export function buildGore(R, main, mp, m, mpath, mouthAt, e, sgn, cutting, shapeOf, L) {
   if (!R) return [];
   const nat = L.isNatural(main.components.road);
   const chain = L.topChain(mp, nat), surf = surfaceOf(chain);
@@ -331,12 +329,12 @@ export function buildGore(R, main, mp, m, mpath, mouthAt, e, sgn, terrain, shape
       components: { world_shape: shapeOf(bankOutline, {}), curve: { closed: false, points: bank }, material: { asset: L.GRASS } },
     });
   }
-  if (terrain) {
+  if (cutting) {
     const cutPts = points.map((q, i) => ({ position: q.position, handle_in: q.handle_in, handle_out: q.handle_out, section: cuts[i] }));
     out.unshift({
       name: "gore clear",
       components: {
-        world_shape: { shape: "Sweep", operation: "Subtract", outline: cuts[0], follow: "Upright", rings: "Square", interval: 1, cuts: terrain, blend: 0 },
+        world_shape: { shape: "Sweep", operation: "Subtract", outline: cuts[0], follow: "Upright", rings: "Square", interval: 1 },
         curve: { closed: false, points: cutPts },
       },
     });

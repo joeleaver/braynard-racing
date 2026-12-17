@@ -332,14 +332,33 @@ function facing(toward, side) {
   return yawOf(n);
 }
 
-// Road profiles' half widths and verges, as road.ts has them (deck + kerb, verge).
-const PROFILE_EDGE = { "two-lane": [4.0, 1.0], "back lane": [3.5, 1.0], "slip road": [3.0, 1.0], "freeway": [15.5, 1.5] };
+// Road profiles' half widths and verges, as road.ts has them (deck + kerb, verge, deck).
+const PROFILE_EDGE = { "two-lane": [4.0, 1.0, 4.0], "back lane": [3.5, 1.0, 3.5], "slip road": [3.0, 1.0, 3.0], "freeway": [15.5, 1.5, 15.0] };
 const PROFILE_LIST = ["two-lane", "back lane", "slip road", "freeway"];
 const edgeOf = (road) => {
   const p = road && road.profile !== undefined ? (typeof road.profile === "number" ? PROFILE_LIST[road.profile] : road.profile) : "two-lane";
   return PROFILE_EDGE[p] || PROFILE_EDGE["two-lane"];
 };
 const fastRoad = (road) => { const p = road && road.profile; return p === undefined || p === "two-lane" || p === 0 || p === "freeway" || p === 3; };
+
+// How much further out the edge of an arm's road stands on its incoming traffic's side (its right, or its left
+// with `drive` left), `out` metres from the mouth, from the turn lanes the plan's approaches give it, as road.ts
+// builds them: a left-turn lane opens in the road's middle and moves each edge half a lane, a right-turn lane
+// adds a lane on the right. A lane is as wide as the profile's `deck`, and is clear of the road past its taper.
+const TURN_LANES = ["none", "left", "right", "both"], ARM_DIRS = ["in", "out"];
+function laneEdge(object, arm, out, drive) {
+  const said = (v, list) => (typeof v === "number" ? list[v] : v);
+  let lanes = 0;
+  for (let i = 1; i <= 6; i++) {
+    const ref = object.refs && object.refs["approach_" + i], a = ref && ref.components.approach;
+    if (!a || a.road !== arm.id || said(a.dir, ARM_DIRS) !== (arm.sign > 0 ? "out" : "in")) continue;
+    if (out > Math.max(10, a.length) + a.taper) continue;       // 10 m: the least road.ts builds
+    const turn = said(a.turn, TURN_LANES);
+    if (turn === "left" || turn === "both") lanes += 0.5;
+    if (drive === "right" && (turn === "right" || turn === "both")) lanes += 1;
+  }
+  return lanes * edgeOf(arm.road)[2];
+}
 
 // Where a road's curve crosses the circle of `mouth` metres round the plan's origin (in x and z):
 // each crossing is an arm, with its point, the way out of the junction along the road, and how far
@@ -385,6 +404,7 @@ for (let i = 1; i <= 6; i++) {
   PLAN_FIELDS["distance_" + i] = pw.text("", { group: g, doc: "How far, in the lanes' halves and quarters of a km: \"¾\"." });
   PLAN_FIELDS["place_" + i + "_start"] = pw.text("", { group: g, doc: "For a road running through: where it leads towards its curve's start." });
   PLAN_FIELDS["distance_" + i + "_start"] = pw.text("", { group: g });
+  PLAN_FIELDS["approach_" + i] = pw.object({ group: "Approaches", doc: "An approach the junction names (its approach_1…): its turn lanes move that arm's line sign out to their edge." });
   PLAN_FIELDS["rule_" + i] = pw.oneOf(...RULES, { group: g, doc: "Its rule; auto follows the control and the priority arms." });
 }
 
@@ -432,7 +452,7 @@ function planJunction(values, object) {
   for (const a of arms) {
     const rule = a.rule;
     const [hw, verge] = edgeOf(a.road);
-    const off = hw + verge * 0.7;
+    const offAt = (d) => hw + verge * 0.7 + laneEdge(object, a, Math.abs(d - a.at), plan.drive);
     const lineAt = a.at + a.sign * plan.line;
     // The warning diamond ahead on a fast road (US): Stop ahead, Yield ahead, Signal ahead.
     const warn = rule === "stop" ? "stop ahead" : rule === "give way" ? "yield ahead" : rule === "lights" ? "signal ahead" : "";
@@ -443,7 +463,7 @@ function planJunction(values, object) {
       const sd = plan.drive === "right" ? leftOf(tw).map((v) => -v) : leftOf(tw);
       const q = f.position;
       missing.push(...placeSign(out, "arm " + a.n + " " + warn.replace(/ /g, "-"), { family: "warning", picto: warn },
-        [q[0] + sd[0] * off, q[1], q[2] + sd[1] * off], facing(tw, plan.drive)));
+        [q[0] + sd[0] * offAt(advAt), q[1], q[2] + sd[1] * offAt(advAt)], facing(tw, plan.drive)));
     }
     if (rule !== "stop" && rule !== "give way") continue;
     const toward = [-a.out[0], -a.out[1]];               // the way its traffic drives in
@@ -454,7 +474,7 @@ function planJunction(values, object) {
     const family = rule === "give way" ? "yield" : "stop";
     const values = { family };
     if (family === "stop" && allWay) values.plate = "ALL WAY";
-    missing.push(...placeSign(out, "arm " + a.n + " " + family, values, [p[0] + side[0] * off, p[1], p[2] + side[1] * off], yaw));
+    missing.push(...placeSign(out, "arm " + a.n + " " + family, values, [p[0] + side[0] * offAt(lineAt), p[1], p[2] + side[1] * offAt(lineAt)], yaw));
   }
 
   // The guide sign (US): on the approach of the first minor arm (or arm 1), on its traffic's side, 30 m
@@ -486,7 +506,7 @@ function planJunction(values, object) {
         const tw = norm2(-f.along[0] * reader.sign, -f.along[2] * reader.sign);
         const sd = plan.drive === "right" ? leftOf(tw).map((v) => -v) : leftOf(tw);
         const [hw, verge] = edgeOf(reader.road);
-        const off = hw + verge + 1.6;
+        const off = hw + verge + 1.6 + laneEdge(object, reader, Math.abs(at - reader.at), plan.drive);
         const q = f.position;
         const values = { family: "guide" };
         lines.slice(0, 3).forEach((l, k) => { values["line_" + (k + 1)] = l.text; });

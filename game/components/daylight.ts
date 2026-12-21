@@ -3,7 +3,7 @@
 // systems/moonlight.ts lights the night. The sky darkens on its own once the sun is down.
 pw.defineComponent("daylight", {
   hour: pw.float(16.5, { unit: "h", doc: "The time of day, 0 to 24. 16.5 is the warm late afternoon the look is built on." }),
-  speed: pw.float(0, { unit: "h/min", doc: "Game hours that pass each real minute by day; 0 holds the time." }),
+  speed: pw.float(0.5, { unit: "h/min", doc: "Game hours that pass each real minute by day; 0 holds the time. 0.5 with the night rush of 2 makes a whole day about 38 real minutes (Joe, 2026-12-21)." }),
   nightRush: pw.float(2, { doc: "How much faster the clock runs from half an hour after sunset to half an hour before sunrise, so the night is shorter to play through." }),
   sunrise: pw.float(6, { unit: "h", doc: "When the sun comes up." }),
   sunset: pw.float(20, { unit: "h", doc: "When it goes down." }),

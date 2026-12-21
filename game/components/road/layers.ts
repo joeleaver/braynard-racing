@@ -9,7 +9,7 @@ import { section } from "./sections";
 // (`inLayers`), since a shape in no named layer goes in its place's top one: there a new road would land hard
 // and cut the others. A place that has them keeps its own order and settings.
 const ROAD_LAYERS = [
-  { name: "Roads", does: "Add", blend: 6, inside: 0, above: "Ground" },
+  { name: "Roads", does: "Add", blend: 1, inside: 0, above: "Ground" },
   { name: "Structures", does: "Add", blend: 0, inside: 0, above: "Roads" },
 ];
 // Every builder's children leave through `lean`. Playweft's build call writes what a builder returns out

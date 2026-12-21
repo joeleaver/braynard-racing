@@ -28,7 +28,8 @@ const devList = S.text("devList");
 
 const PAGES = ["Go to", "World", "Camera", "Restart", "Save", "Spawn"];
 const HOURS = [[6, "Dawn"], [9, "Morning"], [12, "Noon"], [16.5, "Afternoon"], [19.5, "Dusk"], [23, "Night"]];
-const WEATHER = ["Clear", "Overcast", "Fog"];
+// The weather kinds by number, as systems/weathers.ts lists them.
+const WEATHER = ["Clear", "Overcast", "Fog", "Rain", "Snow"];
 const SCALES = [[0, "Frozen"], [0.25, "¼"], [0.5, "½"], [1, "1×"], [2, "2×"]];
 
 const say = (what, more = {}) => pw.emit("dev", { what, ...more });

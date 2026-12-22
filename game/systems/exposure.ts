@@ -14,11 +14,11 @@ const night = pw.field("sky", "night");
  * exposure once it is dark. */
 const CURVE = [
   [-20, 0],
-  [-12, 0.02],
-  [-6, 0.17],
-  [-3, 0.36],
-  [0, 0.62],
-  [5, 0.74],
+  [-12, 0.01],
+  [-6, 0.08],
+  [-3, 0.26],
+  [0, 0.55],
+  [5, 0.72],
   [12, 0.84],
   [25, 0.95],
   [40, 1],
@@ -34,6 +34,9 @@ function along(curve, x) {
   }
   return curve[curve.length - 1][1];
 }
+
+/** This tick's exposure under a clear sky, which is what the moon and ring are kept in step with (moon.ts). */
+export const clearEV = () => sky.nightEV + (sky.dayEV - sky.nightEV) * along(CURVE, sky.sunHeight);
 
 /** This tick's exposure, or null with no Daylight card (the cameras keep their own). */
 function ev() {

@@ -1,6 +1,6 @@
 // The kinds of weather, and what each does to the sky. The Weather card's `kind` picks one (the dev
 // menu's World page sets it), and systems/world.ts eases the sky from the last kind to it with
-// `blend` below; exposure.ts, moonlight.ts, clouds.ts, cloud_light.ts and precipitation.ts read that
+// `blend` below; exposure.ts, moon.ts, clouds.ts, cloud_light.ts and precipitation.ts read that
 // blend as `sky.air`, so a new kind is one row.
 //
 //   sun    how much of the sun (and the moon) gets through

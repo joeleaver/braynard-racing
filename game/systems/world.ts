@@ -6,11 +6,12 @@
 // game's time scale, and in a shared game only the host's word counts: the world is everybody's.
 // Every machine runs the same clock from the same cards, so a shared county shares its hour.
 //
-// The rest of the sky reads `sky` below: systems/exposure.ts, moonlight.ts, clouds.ts, cloud_light.ts and
+// The rest of the sky reads `sky` below: systems/exposure.ts, moon.ts, clouds.ts, cloud_light.ts and
 // precipitation.ts. A change of weather eases in (`sky.air`), so the whole sky turns together.
 //
 // Runs in `act`.
 import { dev, host } from "./state";
+import { sunColour } from "./light_colour";
 import { NO_WEATHER, TURN, WEATHERS, blend, weatherOf } from "./weathers";
 
 /** This tick's sky, for the systems after this one. `hour` is −1 in a scene with no Daylight card. */
@@ -31,6 +32,9 @@ export const sky = {
   air: NO_WEATHER,
   /** The Weather card's flat cloud light at midday, in cd/m². */
   fill: 0,
+  /** The sun's light this tick before the weather dims it, and at midday, in lux. */
+  sunLux: 0,
+  noonLux: 100000,
   /** The sun card's exposure and night-sky values (components/daylight.ts). */
   dayEV: 15,
   nightEV: 3.5,
@@ -52,7 +56,7 @@ const said = (events, what) => events.filter((e) => e.what === what && e.seat ==
  * 20° up. Below the horizon it keeps some, fading out by 12° down: the planet already hides the sun from
  * the ground, and that light is what the sky's twilight glow is scattered from.
  */
-export function daylightShare(height) {
+function daylightShare(height) {
   if (height > 0) return Math.max(0.25, Math.min(1, Math.sin((height * Math.PI) / 180) * 3));
   return 0.25 * Math.max(0, 1 + height / 12) ** 2;
 }
@@ -82,15 +86,18 @@ pw.registerSystem("weather", { includeComponents: ["weather", "fog"], events: ["
 
 const D = pw.component("daylight");
 const d = Object.fromEntries(
-  ["hour", "speed", "nightRush", "sunrise", "sunset", "noonHeight", "facing", "lux", "width", "dayEV", "nightEV", "nightSky"].map((n) => [n, D.property(n)]),
+  ["hour", "speed", "nightRush", "sunrise", "sunset", "noonHeight", "facing", "lux", "nightLux", "width", "dayEV", "nightEV", "nightSky"].map((n) => [n, D.property(n)]),
 );
 const intensity = pw.field("light", "intensity");
 const sourceAngle = pw.field("light", "source_angle");
+const colour = pw.text("light", "color");
 const rotation = pw.quat("transform", "rotation");
 const RAD = Math.PI / 180;
+/** How the sun's unseen way round through the night is eased: above 1 it stays longer on the sunset side. */
+const NIGHT_LAG = 1.4;
 
 /** q · r, both [x, y, z, w]. */
-function mul(q, r) {
+export function mul(q, r) {
   const [ax, ay, az, aw] = q;
   const [bx, by, bz, bw] = r;
   return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz];
@@ -127,14 +134,19 @@ pw.registerSystem("daylight", { includeComponents: ["daylight", "light"], events
 
     // Up from the sunrise side, over the midday sun's direction, down on the sunset side; below the
     // horizon through the night, on round the far side of the sky (opposite the midday sun at midnight)
-    // and back to the sunrise side.
+    // and back to the sunrise side. It lingers under the sunset for the first half of the night (NIGHT_LAG),
+    // out of sight, so it lights the moon and the ring from the side and they stay round to look at.
     const t = ((hour - rise + 24) % 24) / day;
     const up = t <= 1;
     const nightT = up ? 0 : ((hour - set + 24) % 24) / (24 - day);
     const height = up ? o.get(d.noonHeight) * Math.sin(Math.PI * t) : -20 * Math.sin(Math.PI * nightT);
-    const compass = o.get(d.facing) - 90 + 180 * (up ? t : 1 + nightT);
+    const compass = o.get(d.facing) - 90 + 180 * (up ? t : 1 + nightT ** NIGHT_LAG);
     o.set(rotation, lightFrom(compass, height));
-    o.set(intensity, o.get(d.lux) * daylightShare(height) * sky.air.sun);
+    // A little is kept on all night for the moon and the ring, which are beyond the air and still see the sun.
+    // Playweft hides a sun that is below the horizon from the ground and the clouds, so nothing else gets it but a trace in the sky's glow.
+    const lux = Math.max(o.get(d.nightLux), o.get(d.lux) * daylightShare(height));
+    o.set(intensity, lux * sky.air.sun);
+    o.set(colour, sunColour(height));
     // Under cloud the light comes from a wide bright patch of sky, not a disc: its shadows go soft.
     o.set(sourceAngle, Math.max(o.get(d.width), sky.air.spread));
 
@@ -142,6 +154,8 @@ pw.registerSystem("daylight", { includeComponents: ["daylight", "light"], events
     sky.sunHeight = height;
     sky.sunCompass = compass;
     sky.nightT = nightT;
+    sky.sunLux = lux;
+    sky.noonLux = o.get(d.lux);
     sky.sunrise = rise;
     sky.sunset = set;
     sky.dayEV = o.get(d.dayEV);

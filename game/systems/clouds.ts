@@ -11,6 +11,7 @@
 // Clouds card, so every machine looks at the same clouds on the same tick.
 //
 // Runs in `act`, after systems/world.ts.
+import { hexOf } from "./light_colour";
 import { sky } from "./world";
 
 const C = pw.component("clouds");
@@ -64,14 +65,13 @@ pw.registerSystem("cloud sky", { includeComponents: ["clouds"] }, ({ objects }) 
 });
 
 const wrap = (v, lo, size) => lo + ((((v - lo) % size) + size) % size);
-const hex = (rgb) => "#" + rgb.map((x) => Math.round(Math.max(0, Math.min(1, x)) * 255).toString(16).padStart(2, "0")).join("");
 
 pw.registerSystem("clouds", { includeComponents: ["cloud"] }, ({ objects }) => {
   if (!air) return;
   // Each cloud is tinted on its own turn, with the rest of its look: a material value can't be read
   // back, so nothing remembers what it was given, and a player who joins, or a game that rewinds or
   // comes back into the county, has every cloud the weather's grey within BEATS ticks.
-  const tint = hex(air.grey);
+  const tint = hexOf(air.grey);
   const shifted = air.shift[0] !== 0 || air.shift[1] !== 0;
   const step = EASE * objects.dt * BEATS;
   let i = -1;

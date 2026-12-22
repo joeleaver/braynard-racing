@@ -1,10 +1,11 @@
 """Render each kart for the lobby's racer cards: three-quarters from the front, on a transparent ground.
 
-blender -b --factory-startup --python tools/kart_cards.py
+blender -b --factory-startup --python tools/kart_cards.py [-- <name> ...]   (every kart unless named)
    ->   art/karts/<name>/card.png (480 × 320), imported into the game as "<Name> kart".
 """
 
 import math
+import sys
 from pathlib import Path
 
 import bpy
@@ -13,7 +14,9 @@ from mathutils import Vector
 ROOT = Path(__file__).resolve().parent.parent
 KARTS = ["hettie", "max", "puddles", "the-major", "mabel", "scraps", "marmalade", "duvet"]
 
-for name in KARTS:
+named = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+
+for name in named or KARTS:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(ROOT / "art" / "karts" / name / "kart.glb"))
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]

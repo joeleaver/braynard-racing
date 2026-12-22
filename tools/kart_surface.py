@@ -3,6 +3,8 @@
 drape    a badge, number or patch follows the curve of the panel it is on, instead of standing off it as a flat plate
 keep     a part whose outline matters (a number disc, thin fins) skips the decimation that dents round edges
 """
+import math
+
 import bmesh
 import bpy
 from mathutils import Vector

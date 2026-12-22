@@ -7,13 +7,15 @@ featured and polished, so it sets the quality bar.
   current when a decision changes it), Board, Decisions, Knowledge base and Status log. Use the Pimble tools.
   Don't keep plans, task lists, design docs or handovers in this repo, on Overboard or in notes folders.
 - **This repo is public.** Stage by path, never `git add -A`. Nothing private (keys, tokens, personal data)
-  goes in.
+  goes in. **It holds code only** (Joe, 2026-12-22): `art/`, `audio/`, `game/assets/` and the launcher's pictures
+  are git-ignored and live on disk, copied to `/mnt/data/braynard-racing-assets/`. Never add them, and never check out
+  a commit from before that change here: coming back deletes them.
 - **Game code lives here; the engine lives in `../playweft`.** A gap found here becomes a **general** Playweft
   feature (its own PR there, following its CLAUDE.md) or a card on the Playweft Overboard board tagged
   `braynard-racing`. Never a Braynard-only hack in the engine. Braynard sessions may open those Playweft PRs and
   pin to them, in order, to keep going, but never merge them: the Playweft side reviews and merges. Playweft
   sessions may check out, fork or PR from this repo when troubleshooting issues reported in the game.
-- **Art:** `art/` holds sources and approved pieces (`concepts/`, `racers/`, `karts/`, `world/`). Concepts come from
+- **Art:** `art/` (not in git) holds sources and approved pieces (`concepts/`, `racers/`, `karts/`, `world/`). Concepts come from
   oxidegen (through its MCP, with the style guide). Characters, props and scenery are built with hifipushie
   through the oxidegen MCP's sculpt artist on Joe's local runners (`where:"local"`), never hifipushie run
   directly and never oxidegen's mesh generation. Results go into the oxidegen library and Joe's dailies. Big working files (models, renders, scripts)

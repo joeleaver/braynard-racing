@@ -44,6 +44,9 @@ export function numerals() {
       ])));
 }
 
+/** A distance to read at a glance: tens of metres, then tenths of a kilometre. */
+export const far = (m) => (m < 995 ? `${Math.max(1, Math.round(m / 10)) * 10} m` : `${(m / 1000).toFixed(1)} km`);
+
 /** "1st", "2nd", "3rd", "4th" … */
 export function ordinal(n) {
   const teen = n % 100 >= 11 && n % 100 <= 13;

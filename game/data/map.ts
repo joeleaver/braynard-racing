@@ -16,14 +16,21 @@ export const ZOOM_MIN = 1;
 export const ZOOM_MAX = 8;
 /** A pin is found by driving this close to it (or seeing it from a viewpoint, later). */
 export const REVEAL = 150;
-/** Pin kinds (components/map_pin.ts). */
-export const KART = 9;
+/** Pin kinds (components/map_pin.ts) the code asks about. */
+export const COURSE = 1;
+export const PLAYER = 9;
 /** Arriving this close clears the waypoint. */
 export const ARRIVE = 25;
 /** Breadcrumbs along the route, at least this far apart (further on a long route, to fit). */
 export const CRUMB = 30;
 /** The most breadcrumbs a route shows: game text is at most 256 bytes, four letters a crumb. */
 export const CRUMBS = 64;
+/** The minimap's breadcrumbs are this far apart. */
+export const NEAR_CRUMB = 14;
+/** How many it draws: past its edge on a straight road. */
+export const NEAR_CRUMBS = 24;
+/** A turn shows under the compass from this far off: about 15 seconds at the Ring's speed, 30 on a lane. */
+export const TURN_SHOWS = 500;
 
 // A crumb is packed as four letters, two for x and two for z, each 0–4095 across the sheet (half a
 // metre on a 2 km sheet), so a route fits one text field.

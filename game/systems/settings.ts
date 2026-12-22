@@ -10,20 +10,9 @@
 //
 // Runs in `act`, after the seats are counted and before the drivers ask.
 import { seats } from "./state";
-import { upgrade } from "../data/save";
+import { OPTIONS } from "../data/options";
+import { startOver } from "../data/save";
 
-/** Each option's bit on the seat, which part of the save keeps it, and whether it starts on. */
-export const OPTIONS = {
-  driftToggle: [1, "game", false],
-  autoGas: [2, "game", false],
-  bigText: [4, "access", false],
-  reduceMotion: [8, "access", false],
-  subtitles: [16, "access", true],
-  mph: [32, "game", false],
-  ghosts: [64, "game", true],
-  friendsGhosts: [128, "game", true],
-  colourSafe: [256, "access", false],
-};
 /** The drive controls a player can rebind, in the order the screen lists them. */
 const REBINDABLE = ["stick", "gas", "brake", "drift", "respawn", "menu", "map"];
 
@@ -31,7 +20,7 @@ const REBINDABLE = ["stick", "gas", "brake", "drift", "respawn", "menu", "map"];
 export const driving = new Map();
 
 const S = pw.component("seat");
-const f = Object.fromEntries(["settingsApplied", "setSub", "opts", "confirmClear", "driftLatch", "driftWas", "menuOpen", "menuPage"].map((n) => [n, S.property(n)]));
+const f = Object.fromEntries(["settingsApplied", "setSub", "opts", "confirmClear", "driftLatch", "driftWas", "menuOpen", "menuPage", "radioStation"].map((n) => [n, S.property(n)]));
 const bindText = Object.fromEntries(REBINDABLE.map((a) => [a, S.text(`bind${a[0].toUpperCase()}${a.slice(1)}`)]));
 const player = pw.field("controls", "player");
 const driftButton = pw.action("drive", "drift");
@@ -114,8 +103,9 @@ pw.registerSystem("settings", { includeComponents: ["seat", "controls"], events:
         const asked = seat.get(f.confirmClear);
         if (asked < 2) seat.set(f.confirmClear, asked + 1);
         else {
-          save.clear();
-          upgrade(n);
+          startOver(n);
+          // The radio goes back to the new save's station (systems/radio.ts).
+          seat.set(f.radioStation, 0);
           settings = settingsOf(save);
           seat.set(f.opts, optsOf(settings));
           seat.set(f.confirmClear, 0);

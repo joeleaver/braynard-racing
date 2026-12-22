@@ -7,7 +7,7 @@
 //
 // Runs in `act`, after the grid.
 import { dev, seats } from "./state";
-import { spotOf, addMoney, unlockAll, upgrade } from "../data/save";
+import { spotOf, addMoney, unlockAll, startOver } from "../data/save";
 
 const P = pw.component("place");
 const placeName = P.text("name");
@@ -35,7 +35,7 @@ pw.registerSystem("free camera places", { includeComponents: ["freeCamera"] }, (
 });
 
 const S = pw.component("seat");
-const f = Object.fromEntries(["devOpen", "devPage", "devHeld", "devOk", "fly", "placed", "devListMore"].map((n) => [n, S.property(n)]));
+const f = Object.fromEntries(["devOpen", "devPage", "devHeld", "devOk", "fly", "placed", "devListMore", "radioStation"].map((n) => [n, S.property(n)]));
 const devList = S.text("devList");
 
 /** A string's length in UTF-8 bytes, as a text field counts it. */
@@ -110,8 +110,8 @@ pw.registerSystem("dev seats", { includeComponents: ["seat", "controls"], events
       // Where the kart is now is known after physics: systems/save.ts saves it then.
       else if (what === "spot") saveNow.add(n);
       else if (what === "clear") {
-        pw.save(n).clear();
-        upgrade(n);
+        startOver(n);
+        seat.set(f.radioStation, 0);
       }
     }
 

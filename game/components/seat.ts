@@ -49,7 +49,7 @@ pw.defineComponent("seat", {
   // Settings (systems/settings.ts, the pause menu's Settings tab).
   settingsApplied: pw.int(0, { group: "Settings", doc: "1 once this player's saved sound and picture settings have been put back this visit." }),
   setSub: pw.int(0, { group: "Settings", doc: "The Settings tab's section: 0 Controls, 1 Sound, 2 Picture, 3 Accessibility, 4 Game." }),
-  opts: pw.int(0, { group: "Settings", doc: "Options on, one bit each: 1 drift toggles, 2 auto-accelerate, 4 big text, 8 reduced motion, 16 subtitles, 32 mph, 64 ghosts, 128 friends' ghosts, 256 colour-safe markers." }),
+  opts: pw.int(0, { group: "Settings", doc: "Options on, one bit each: 1 drift toggles, 2 auto-accelerate, 4 big text, 8 reduced motion, 16 subtitles, 32 mph, 64 ghosts, 128 friends' ghosts, 256 colour-safe markers, 512 the minimap, 1024 the speed on the HUD." }),
   confirmClear: pw.int(0, { group: "Settings", doc: "Delete my save: 0 not asked, 1 asked once, 2 asked twice." }),
   // This player's controls for each action, for the screen: labels joined by "|", "*" before the one
   // being listened for and "~" before one they changed. (A card's text holds 256 bytes, so one per action.)
@@ -62,6 +62,13 @@ pw.defineComponent("seat", {
   bindMap: pw.text("", { group: "Settings", doc: "The county map's controls." }),
   driftLatch: pw.int(0, { group: "Settings", doc: "With drift as a toggle: 1 while drift is on." }),
   driftWas: pw.int(0, { group: "Settings", doc: "With drift as a toggle: 1 while the drift button was down last tick." }),
+
+  // The radio (systems/radio.ts, screens/radio.ts).
+  radioStation: pw.int(0, { group: "Radio", doc: "The station this player is tuned to, 1 up in data/radio.ts's order, kept in their save; 0 while nobody is here." }),
+  radioSong: pw.int(-1, { group: "Radio", doc: "The song that station is playing, or between songs the next, as a place in its list; -1 for none." }),
+  radioTuned: pw.int(-1, { group: "Radio", doc: "The station this player's volumes let through now, 0 for none (a race), -1 before they are set." }),
+  radioShow: pw.float(0, { group: "Radio", unit: "s", doc: "Seconds the radio's card stays up, from the last press." }),
+  radioHeld: pw.int(0, { group: "Radio", doc: "Which radio buttons are held, one bit each, so a press counts once." }),
 
   // Fun stats, counted as you play (systems/stats.ts) and kept in the save; copied here for the Scrapbook.
   statLoaded: pw.int(0, { group: "Stats", doc: "1 once this player's stats have been read from their save this visit." }),

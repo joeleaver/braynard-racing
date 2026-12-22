@@ -11,6 +11,7 @@
 //   settings  { audio: { bus: volume }, graphics: { … }, access: { … }, game: { … } } (controls: the engine's rebinding)
 //   where     { x, y, z, heading, region }: the last safe spot in the player's own county, and the region it is in
 //   stats     { played (s), driven (m), longestDrift (s), longestAir (s), drifts, turbos, respawns }
+//   radio     { station: id, played: { station id: songs it has played } } (data/radio.ts)
 //   journal   { tracked: quest id or "", quests: { id: { step, done } }, rumours: [ids] }
 
 import { WHEELS, ATTACHMENTS, PAINT } from "./parts";
@@ -54,6 +55,15 @@ export function upgrade(seat) {
     save.set("v", v);
   }
   return save;
+}
+
+/** Delete a player's save and start a new one. The volumes it held go back to full, as the new save has them. */
+export function startOver(seat) {
+  const save = pw.save(seat);
+  const { audio = {} } = save.get("settings", {});
+  if (Object.keys(audio).length > 0) pw.volume.set(seat, Object.fromEntries(Object.keys(audio).map((bus) => [bus, 1])));
+  save.clear();
+  return upgrade(seat);
 }
 
 /** The player's last safe spot, or null when they have none. */

@@ -1,0 +1,59 @@
+// The county's roads as the maps' routes know them (systems/road_graph.ts), read from the world itself:
+// every object with a Road card, by its own centre line; or, in a scene drawn without Road cards, every
+// bare Sweep with a curve. Rebuilt only when a road is added, taken away or moved, and every machine
+// builds the same one.
+//
+// Runs in `act`, just before systems/map.ts reads it.
+import { FREEWAY, LANE, buildGraph } from "./road_graph";
+
+/** The graph as last built, and the key of the roads it was built from. */
+export const county = { key: "", graph: buildGraph([]) };
+
+/** How far apart a road's centre line is sampled, in metres. */
+const EVERY = 10;
+/** Each road profile's deck width, in metres (components/road/profiles.ts). */
+const WIDTHS = { freeway: 30, "two-lane": 8, "back lane": 7, "slip road": 6 };
+/** A bare Sweep wider than this is a freeway. */
+const WIDE = 20;
+
+const profile = pw.choice("road", "profile");
+const outlineOf = pw.field("world_shape", "outline");
+let cards = 0;
+
+const keyOf = (list) => list.map((o) => `${o.curve.length.toFixed(1)}@${o.curve.at(0).map((v) => v.toFixed(1))}`).join(";");
+
+function rebuild(key, list, kindOf) {
+  if (key === county.key) return;
+  county.key = key;
+  county.graph = buildGraph(list.map((o) => {
+    const n = Math.max(2, Math.ceil(o.curve.length / EVERY));
+    return { points: [...Array(n + 1).keys()].map((i) => o.curve.at(i / n)), ...kindOf(o) };
+  }));
+}
+
+pw.registerSystem("map roads", { includeComponents: ["road", "curve"] }, ({ objects }) => {
+  const list = [...objects];
+  cards = list.length;
+  if (cards === 0) return;
+  rebuild(`roads ${keyOf(list)}`, list, (o) => {
+    const kind = o.get(profile);
+    return { width: WIDTHS[kind] ?? 8, speed: kind === "freeway" ? FREEWAY : LANE };
+  });
+});
+
+/** A Sweep's width: its outline's widest point across, or a lane's with no outline to read. */
+function sweepWidth(o) {
+  const outline = o.get(outlineOf);
+  if (!Array.isArray(outline) || outline.length === 0) return 8;
+  const xs = outline.map((p) => p[0]);
+  return Math.max(...xs) - Math.min(...xs);
+}
+
+pw.registerSystem("map sweeps", { includeComponents: ["curve", "world_shape"] }, ({ objects }) => {
+  if (cards > 0) return;
+  const list = [...objects];
+  rebuild(`sweeps ${keyOf(list)}`, list, (o) => {
+    const width = sweepWidth(o);
+    return { width, speed: width > WIDE ? FREEWAY : LANE };
+  });
+});

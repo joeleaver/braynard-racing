@@ -10,7 +10,7 @@
 // and the dev menu's tools (systems/dev_seats.ts, world.ts, dev_hold.ts, dev_view.ts) sit alongside. The sky runs
 // its day: the clock, sun, weather and air (systems/world.ts), the cameras' exposure, the moon with its light, the ring and the stars (systems/moon.ts), the clay clouds, the light under cloud, and the rain and snow. After physics: laps and places are counted
 // along the track, the chase cameras follow, each player is shown their own, and the music follows
-// the race.
+// the race, and in free roam the radio plays.
 import "./systems/race_phase";
 import "./systems/roam";
 import "./systems/seats";
@@ -19,6 +19,8 @@ import "./systems/players";
 import "./systems/grid";
 import "./systems/kart_build";
 import "./systems/dev_seats";
+import "./systems/test_scene";
+import "./systems/map_roads";
 import "./systems/map";
 import "./systems/save";
 import "./systems/menu";
@@ -45,4 +47,5 @@ import "./systems/views";
 import "./systems/dev_view";
 import "./systems/precipitation";
 import "./systems/music";
+import "./systems/radio";
 import "./systems/telemetry";

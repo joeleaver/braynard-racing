@@ -10,9 +10,14 @@ pw.defineControls("drive", {
   respawn: pw.button(["key:r", "pad:back"]),
   // The pause menu (systems/menu.ts).
   menu: pw.button(["key:escape", "key:p", "pad:start"]),
-  // The county map (systems/map.ts): opens and closes it; while it's open the stick pans, rise and sink
+  // The county map (systems/map.ts): opens and closes it (M, or a gamepad's top button); while it's open the stick pans, rise and sink
   // zoom, drift sets the waypoint and respawn clears it.
-  map: pw.button(["key:m", "pad:dpad-down"]),
+  map: pw.button(["key:m", "pad:y"]),
+  // The radio (systems/radio.ts). Shift, which drifts, makes some keys another character: both are named.
+  stationNext: pw.button(["key:.", "key:>", "pad:dpad-right"]),
+  stationBack: pw.button(["key:,", "key:<", "pad:dpad-left"]),
+  radioUp: pw.button(["key:=", "key:+", "pad:dpad-up"]),
+  radioDown: pw.button(["key:-", "key:_", "pad:dpad-down"]),
   // Testing: the dev menu, and the free camera it flies (systems/dev.ts).
   dev: pw.button(["key:`", "key:f1", "pad:right-stick-press"]),
   look: pw.stick(["pad:right-stick"]),

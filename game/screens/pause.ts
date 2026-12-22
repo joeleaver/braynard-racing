@@ -5,6 +5,7 @@
 // and Help and Quit (your spot is saved; close the game whenever you like).
 import { box, label, button, input, image, styles } from "@pw/ui";
 import { RACERS } from "../data/racers";
+import { STATION_BUSES } from "../data/radio";
 
 const display = pw.font("Lilita One");
 styles(`
@@ -102,7 +103,9 @@ const KEYS = [
   ["Steer, throttle, brake", "WASD or the arrows · left stick and triggers"],
   ["Drift (let go for a mini-turbo)", "Space or Shift · right bumper or B"],
   ["Back on the road", "R · Back"],
-  ["County map", "M · d-pad down"],
+  ["County map", "M · Y"],
+  ["Radio station", "the , and . keys · d-pad left and right"],
+  ["Radio volume", "the - and = keys · d-pad up and down"],
   ["This menu", "Escape or P · Start; Q and E or the bumpers change tab"],
 ];
 
@@ -268,7 +271,8 @@ function controlsSection(me) {
 }
 
 function soundSection(volume) {
-  const buses = Object.keys(volume);
+  // The stations' own buses choose who hears which (systems/radio.ts); Radio is the one to turn.
+  const buses = Object.keys(volume).filter((bus) => !STATION_BUSES.includes(bus));
   if (buses.length === 0) return [label({ class: "ptext" }, "This game's mix has no buses to set yet.")];
   return buses.map((bus) => {
     const v = volume[bus];
@@ -310,6 +314,8 @@ function accessSection(me) {
 function gameSection(me, typed) {
   const asked = me.get(f.confirmClear);
   return [
+    toggle(me, "minimap", "Minimap", 512),
+    toggle(me, "showSpeed", "Show speed", 1024),
     toggle(me, "mph", "Speed in mph", 32),
     toggle(me, "ghosts", "Your ghost when practising", 64),
     toggle(me, "friendsGhosts", "Friends' ghosts when practising", 128),

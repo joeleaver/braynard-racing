@@ -57,7 +57,7 @@ pw.registerSystem("menus", { includeComponents: ["seat", "controls"], events: ["
       const [sx, sy] = seat.get(a.stick) ?? [0, 0];
       const driving = Math.hypot(sx, sy) > 0.4 || (seat.get(a.gas) ?? 0) > 0.3 || (seat.get(a.brake) ?? 0) > 0.3 || seat.get(a.drift) === true;
       seat.set(f.gateClock, t);
-      // Opening the county map (M or the d-pad) dismisses it too.
+      // Opening the county map (M, or a gamepad's Y) dismisses it too.
       if (t >= GATE_FOR || (t >= GATE_SETTLE && driving) || seat.get(a.map) === true) seat.set(f.gateDone, 1);
     }
 

@@ -135,12 +135,31 @@ CAP_TOP = 0.06  # how far below the tyre's side the middle of the cap comes
 CAPPED_HUB_BACK = [(-0.8, 1.02), (-0.87, 0.95), (-0.82, 0.87), (-0.42, 0.79), (-0.34, 0.45), (-0.52, 0.2), (-0.52, 0)]
 
 
-def tyre_profile(radius, width, tread, hub_radius):
+def tyre_profile(radius, width, tread, hub_radius, shoulder=None):
     """The outline to spin for a tyre, bead to bead: rounded, with the section of the given tread. Spin it with
-    as many segments as its hub, so the line where the bead meets the rim is a true ring."""
+    as many segments as its hub, so the line where the bead meets the rim is a true ring. shoulder: how many points to
+    draw each half of the section with, instead of the tread's own."""
     half = [(x * width / 2, r * radius) for x, r in TREADS[tread]]
+    if shoulder is not None: half = even_turns(half, shoulder)
     half += [(x * width / 2, r * hub_radius) for x, r in BEAD]
     return [(-x, r) for x, r in reversed(half) if x > 0] + half
+
+
+def even_turns(half, count):
+    """A tyre's half section redrawn with count points, on the smooth curve through the ones it has and with the same ends,
+    so placed that it turns by about the same angle at each, for a round shoulder. A narrow tyre keeps a slight corner at its
+    widest point, where the curve itself has one. count is a whole number, at least 3."""
+    fine = 32
+    curve = spline([(-half[0][0], half[0][1]), *half], fine)[fine:]  # from its mirror image on, so it leaves the tread level
+    wide, tall = (max(q[a] for q in half) for a in (0, 1))
+    curve = [(min(q.x, wide), min(q.y, tall)) for q in curve]  # no wider or taller than drawn
+    ways = [math.atan2(a[1] - b[1], b[0] - a[0]) for a, b in zip(curve, curve[1:])]
+    turned = [0.0]  # how far it has turned by each point of the curve
+    for a, b in zip(ways, ways[1:]):
+        turned.append(turned[-1] + abs(b - a))
+    turned.append(turned[-1])
+    picks = [next(k for k, t in enumerate(turned) if t >= turned[-1] * j / (count - 1) - 1e-9) for j in range(1, count - 1)]
+    return [half[0], *(curve[k] for k in sorted(set(picks))), half[-1]]
 
 
 def hub_profile(radius, width, side):

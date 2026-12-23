@@ -40,6 +40,10 @@ Spec (paths relative to the spec file):
             and bossed on both sides, so an axle can end in the boss (hub_size: the hub's share of the tyre's radius,
             default 0.54). With "cap": a colour, such a hub has a flat rolled lip, a step down to a recessed ring and a
             raised middle on the outside, with a low domed cap in that colour. "segments" round it: default 44.
+            "shoulder": n draws each half of a "smooth" tyre's section with n points, set where it turns, so that a big
+            tyre's outline has no corners from behind (default: its own 6 points). "trim": true leaves out the faces nobody
+            can see: under the cap, and the end of the inner boss, so an axle at least 0.2 of the hub's radius must end there;
+            with a cap it needs at least 20 segments
             "stub" and "style" (below) are for the plain wheels only, and refused here
             "outset": metres its middle sits outward of pos, to widen a wheel away from the body
     tube    points [[x, y, z], ...], radius; "smooth": true bends through the points instead of jointing at them,

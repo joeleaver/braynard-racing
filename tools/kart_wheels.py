@@ -20,8 +20,14 @@ def crafted_wheel(p):
     r, w = p["radius"], p["width"]; side = 1 if p["pos"][0] > 0 else -1
     count = p.get("lugs", 12); tractor = p["tread"] == "tractor"
     tall = p.get("lug_height", r * 0.09) if tractor and count else 0.0; carcass = r - tall
+    if "shoulder" in p and p["tread"] != "smooth":
+        raise ValueError(f'{p["name"]}: "shoulder" redraws the section of a "smooth" tread only; it would lose the grooves of another')
+    if "shoulder" in p and (type(p["shoulder"]) is not int or p["shoulder"] < 3):
+        raise ValueError(f'{p["name"]}: "shoulder" is a whole number of points, at least 3, not {json.dumps(p["shoulder"])}')
     rim = carcass * p.get("hub_size", 0.54); segs = p.get("segments", 44)  # one count for both, so they meet in a true ring
-    tyre = lathe(p["name"], kart_shapes.tyre_profile(carcass, w, p["tread"], rim), segs)
+    if p.get("trim") and p.get("cap") and segs < 20:
+        raise ValueError(f'{p["name"]}: "trim" on a wheel with a cap needs at least 20 "segments": with {segs}, gaps show round the cap')
+    tyre = lathe(p["name"], kart_shapes.tyre_profile(carcass, w, p["tread"], rim, p.get("shoulder")), segs)
     parts = [finish(tyre, p["colour"], 0, lumps=0)]  # a true circle: a wobble would show as it spins
     if tractor and count:
         lugs = new_obj("lugs", kart_shapes.tractor_lugs(carcass, w, count, tall, p.get("lug_width", 0.46),
@@ -29,11 +35,17 @@ def crafted_wheel(p):
         set_rest(lugs, Matrix()); parts.append(finish(lugs, p["colour"], 0, lumps=0))
     if p.get("cap"):
         hub, cap = kart_shapes.capped_hub_profiles(rim, w, side)
-        parts.append(crisp(lathe(p["name"] + "_cap", cap, segs // 2), p["cap"]))  # small: half the sides still look round
-        o = lathe(p["name"] + "_hub", hub, segs)
-        drop_barrel(o); parts.append(crisp(o, p["hub"]))
+        dome = lathe(p["name"] + "_cap", cap, segs // 2)  # small: half the sides still look round
+        foot = lathe(p["name"] + "_hub", hub, segs)
+        drop_barrel(foot)
+        if p.get("trim"):
+            drop_rings(dome, lambda x, r: r > cap[-1][1] - 1e-5)  # its skirt, sunk into the rim
+            drop_rings(foot, lambda x, r: x * side > 0 and r < hub[1][1] + 1e-5)  # the rim under the cap
+            drop_boss_end(foot, hub, side)
+        parts += [crisp(dome, p["cap"]), crisp(foot, p["hub"])]
     else:
-        hub = lathe(p["name"] + "_hub", kart_shapes.hub_profile(rim, w, side), segs)
+        profile = kart_shapes.hub_profile(rim, w, side); hub = lathe(p["name"] + "_hub", profile, segs)
+        if p.get("trim"): drop_boss_end(hub, profile, side)
         parts.append(finish(hub, p["hub"], 0, lumps=0))
     o = join(parts, p["name"]); o.location = p["pos"]
     o.data.transform(Matrix.Translation((side * p.get("outset", 0.0), 0, 0)))
@@ -47,8 +59,22 @@ def drop_barrel(o):
     bmesh.ops.delete(bm, geom=across, context="FACES_ONLY"); bm.to_mesh(o.data); bm.free()
 
 
+def drop_rings(o, unseen):
+    """Leave out the faces of a wheel's part whose every corner is unseen(x, distance from the axle)."""
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    gone = [f for f in bm.faces if all(unseen(v.co.x, v.co.yz.length) for v in f.verts)]
+    bmesh.ops.delete(bm, geom=gone, context="FACES"); bm.to_mesh(o.data); bm.free()
+
+
+def drop_boss_end(hub, profile, side):
+    """Leave out the flat end of the boss on a hub's inner side, which the axle covers."""
+    drop_rings(hub, lambda x, r: x * side < 0 and r < profile[-2][1] + 1e-5)
+
+
 def part_wheel(p, i):
     if p.get("tread"): return crafted_wheel(p)
+    if extra := [k for k in ("shoulder", "trim") if k in p]:
+        raise ValueError(f'{p["name"]}: a wheel without a tread takes no {" or ".join(extra)}')
     r, w = p["radius"], p["width"]; h = w / 2
     side = 1 if p["pos"][0] > 0 else -1  # hub faces outward
     n = p.get("lugs", 0)

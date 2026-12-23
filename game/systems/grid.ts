@@ -13,7 +13,7 @@ import { statsOf, STAT_NAMES } from "../data/handling";
 const K = pw.component("kart");
 const driver = K.text("driver");
 const k = Object.fromEntries(
-  ["racer", "human", "progress", "lastT", "raceTime", "lapStart", "lastLap", "bestLap", "finished", "boost", "driftDir", "charge", "held", "airborne", "clock", "place", "steerAsk", "gasAsk", "brakeAsk", "driftAsk", "respawnAsk", "phase", "course"].map((n) => [n, K.property(n)]),
+  ["racer", "human", "progress", "lastT", "raceTime", "lapStart", "lastLap", "bestLap", "lapsDone", "finished", "boost", "driftDir", "charge", "held", "airborne", "clock", "place", "steerAsk", "gasAsk", "brakeAsk", "driftAsk", "respawnAsk", "phase", "course"].map((n) => [n, K.property(n)]),
 );
 const player = pw.field("controls", "player");
 const mass = pw.field("rigid_body", "mass");
@@ -58,7 +58,7 @@ function assign() {
 }
 
 function reset(kart) {
-  for (const n of ["progress", "raceTime", "lapStart", "lastLap", "bestLap", "finished", "boost", "driftDir", "charge", "held", "airborne", "clock", "place", "steerAsk", "gasAsk", "brakeAsk", "driftAsk", "respawnAsk"]) kart.set(k[n], 0);
+  for (const n of ["progress", "raceTime", "lapStart", "lastLap", "bestLap", "lapsDone", "finished", "boost", "driftDir", "charge", "held", "airborne", "clock", "place", "steerAsk", "gasAsk", "brakeAsk", "driftAsk", "respawnAsk"]) kart.set(k[n], 0);
   kart.set(k.lastT, -1);
 }
 

@@ -1,6 +1,7 @@
 // Laps, counted along the line being raced (systems/race_line.ts: a track's closed curve, or a course over
-// the county's roads): each tick the kart's place along it (0 to 1) is compared with the last, and the difference added to how far round it has gone, so driving the
-// wrong way takes laps back off and a shortcut across the infield counts only what it covers. The race
+// the county's roads): each tick the kart's place along it (0 to 1) is compared with the last, and the
+// difference added to how far round it has gone, so driving the wrong way takes that back (never a lap already
+// done) and a shortcut across the infield counts only what it covers. The race
 // clock runs until the last lap is done. A kart that falls off the world, or whose driver asks, is put
 // back on the centre line where it left it, facing the way round. So is one that has rolled — tipped past
 // `rollTilt` for `rollAfter` seconds — once it has sat out `rollPenalty` seconds where it lies; one that
@@ -17,7 +18,7 @@ import { placeOn } from "./race_line";
 
 const K = pw.component("kart");
 const R = Object.fromEntries(
-  ["laps", "progress", "lastT", "raceTime", "lapStart", "lastLap", "bestLap", "finished", "boost", "driftDir", "charge", "clock", "startDelay", "place", "respawnAsk",
+  ["laps", "progress", "lastT", "raceTime", "lapStart", "lastLap", "bestLap", "finished", "boost", "driftDir", "charge", "clock", "startDelay", "place", "respawnAsk", "lapsDone",
     "rollTilt", "rollAfter", "rollPenalty", "rolledFor", "penalty", "phase", "course", "checks", "lost", "turn", "turnIn"].map((n) => [n, K.property(n)]),
 );
 const position = pw.vec3("transform", "position");
@@ -69,12 +70,13 @@ pw.registerSystem("laps", { phase: "react", includeComponents: ["kart", "rigid_b
       if (line.closed && gone > 0.5) gone -= 1;
       progress += (gone * line.length) / lapLong;
     }
-    // A lap is done when the kart has gone round once more than it had at the lap's start.
+    // A lap is done when the kart has gone round once more than it ever had: back over the line and across it again is no lap.
     const lapsDone = Math.max(0, Math.floor(progress));
-    const before = Math.max(0, Math.floor(kart.get(R.progress)));
+    const before = kart.get(R.lapsDone);
     // Rolling over a course's finish once its race has ended without you is no finish.
     if (finished === 0 && lapsDone > before && (racing || course === null)) {
       const lap = time - kart.get(R.lapStart);
+      kart.set(R.lapsDone, lapsDone);
       kart.set(R.lastLap, lap);
       if (kart.get(R.bestLap) === 0 || lap < kart.get(R.bestLap)) kart.set(R.bestLap, lap);
       kart.set(R.lapStart, time);
@@ -86,9 +88,9 @@ pw.registerSystem("laps", { phase: "react", includeComponents: ["kart", "rigid_b
     if (course !== null) {
       const along = (progress - lapsDone) * lapLong + start;
       kart.set(R.checks, lapsDone >= laps ? course.checkpoints.length : course.checkpoints.filter((c) => c <= along).length);
-      const turn = line.turns.find((t) => t.d > d && t.d - d < TURN_SHOWS);
-      kart.set(R.turn, turn === undefined ? 0 : arrowOf(turn.angle));
-      kart.set(R.turnIn, turn === undefined ? 0 : turn.d - d);
+      const turn = line.turnAhead(d, TURN_SHOWS);
+      kart.set(R.turn, turn === null ? 0 : arrowOf(turn.angle));
+      kart.set(R.turnIn, turn === null ? 0 : turn.in);
     }
 
     // Rolled: how far the kart's own up has tipped from the world's.

@@ -51,36 +51,40 @@ function evenly(points, closed) {
   return { out, length };
 }
 
-/** A smooth curve through a road's samples, which are 10 m apart and so cut the insides of its bends. */
-function smooth(points) {
+/** A smooth curve through a road's samples, which are 10 m apart and so cut the insides of its bends; `round` runs on from the last to the first. */
+function smooth(points, round = false) {
   if (points.length < 3) return points;
   const out = [];
-  for (let i = 0; i + 1 < points.length; i++) {
-    const p1 = points[i], p2 = points[i + 1];
-    const p0 = points[i - 1] ?? p1, p3 = points[i + 2] ?? p2;
+  const n = points.length;
+  const point = (i) => (round ? points[(i + n) % n] : points[i]);
+  for (let i = 0; i < (round ? n : n - 1); i++) {
+    const p1 = point(i), p2 = point(i + 1);
+    const p0 = point(i - 1) ?? p1, p3 = point(i + 2) ?? p2;
     const d1 = Math.max(0.01, flatDistance(p0, p1)), d2 = Math.max(0.01, flatDistance(p1, p2)), d3 = Math.max(0.01, flatDistance(p2, p3));
     // Tangents by distance, so an extra sample added at a junction doesn't kink it.
     const m1 = p1.slice(0, 3).map((v, k) => ((v - p0[k]) / d1 * d2 + (p2[k] - v) / d2 * d1) / (d1 + d2) * d2);
     const m2 = p2.slice(0, 3).map((v, k) => ((v - p1[k]) / d2 * d3 + (p3[k] - v) / d3 * d2) / (d2 + d3) * d2);
     if (p0 === p1) for (let k = 0; k < 3; k++) m1[k] = p2[k] - p1[k];
     if (p3 === p2) for (let k = 0; k < 3; k++) m2[k] = p2[k] - p1[k];
-    const n = Math.max(1, Math.round(d2 / STEP));
-    for (let s = 0; s < n; s++) {
-      const t = s / n, t2 = t * t, t3 = t2 * t;
+    const steps = Math.max(1, Math.round(d2 / STEP));
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps, t2 = t * t, t3 = t2 * t;
       const at = [0, 1, 2].map((k) => (2 * t3 - 3 * t2 + 1) * p1[k] + (t3 - 2 * t2 + t) * m1[k] + (3 * t2 - 2 * t3) * p2[k] + (t3 - t2) * m2[k]);
       at.push(p1[3]);
       out.push(at);
     }
   }
-  out.push(points[points.length - 1]);
+  if (!round) out.push(points[n - 1]);
   return out;
 }
 
-/** The points moved `side` metres to the right of the way they run. */
-function beside(points, side) {
+/** The points moved `side` metres to the right of the way they run; `round` as in `smooth`. */
+function beside(points, side, round = false) {
   if (side === 0) return points;
+  const n = points.length;
+  const point = (i) => points[round ? (i + n) % n : clamp(i, 0, n - 1)];
   return points.map((p, i) => {
-    const [hx, hz] = heading(points[Math.max(0, i - 1)], points[Math.min(points.length - 1, i + 1)]);
+    const [hx, hz] = heading(point(i - 1), point(i + 1));
     return [p[0] - hz * side, p[1], p[2] + hx * side, p[3]];
   });
 }
@@ -133,6 +137,15 @@ function lineFrom(points, length, closed, turns = []) {
     },
     /** How far the road reaches to either side of the line at `d`, in metres. */
     halfAt: (d) => points[wrap(Math.round(d / each))][3],
+    /** The next corner a driver is told of, from `d` and no more than `within` metres on, round a closed line's end too: { angle, in (metres to it) }; null for none. */
+    turnAhead(d, within) {
+      let best = null;
+      for (const t of turns) {
+        const gone = closed ? (((t.d - d) % length) + length) % length : t.d - d;
+        if (gone > 0 && gone < within && (best === null || gone < best.in)) best = { angle: t.angle, in: gone };
+      }
+      return best;
+    },
     /**
      * Where [x, y, z] is along the line: { d (metres along), offset (metres right of it, negative left), off
      * (how far from it) }. With `from`, only within `within` metres of there, so a course that passes near
@@ -190,7 +203,11 @@ export function courseLine(g, lanes, via, closed = false) {
     const last = runs.pop();
     runs[0].points = [...last.points, ...runs[0].points];
   }
-  const pieces = runs.map((r) => smooth(beside(r.points, lanes[r.road].side)));
+  // A course round one closed road has no corner where it comes back to its start: the road runs on.
+  const round = closed && runs.length === 1;
+  // A closed road's ends are two samples in one place.
+  if (round) runs[0].points = runs[0].points.filter((p, i, all) => flatDistance(p, all[(i + 1) % all.length]) > 0.01);
+  const pieces = runs.map((r) => smooth(beside(r.points, lanes[r.road].side, round), round));
 
   // Each meeting of two roads: a corner rounded over a few metres of both, or a merge eased over many.
   const meets = [];

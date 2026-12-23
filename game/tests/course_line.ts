@@ -61,6 +61,60 @@ test("a closed course goes round and round", () => {
   close(Math.hypot(a[0] - b[0], a[2] - b[2]), 0, 0.5);
 });
 
+/** One closed road: a circle of `radius` metres about the middle, its last sample where its first is. */
+function circle(radius) {
+  const n = Math.ceil((2 * Math.PI * radius) / 10);
+  return { points: [...Array(n + 1).keys()].map((i) => [radius * Math.cos((i / n) * 2 * Math.PI), 0, radius * Math.sin((i / n) * 2 * Math.PI)]), width: 8, speed: LANE };
+}
+
+test("a course round one closed road runs on through the road's own join, whichever way it is raced", () => {
+  const roads = [circle(60)];
+  for (const way of [1, -1]) {
+    const via = [0.6, 0.6 + way * 0.3, 0.6 + way * 0.6].map((t) => [60 * Math.cos(t * 2 * Math.PI), 0, 60 * Math.sin(t * 2 * Math.PI)]);
+    const line = courseLine(buildGraph(roads), lanesOf(roads), via, true);
+    expect(line.closed).toBe(true);
+    close(line.length, 2 * Math.PI * 60, 1);
+    // A circle all the way: as far from its middle, and as gently bent, at the join as anywhere.
+    for (let d = 0; d < line.length; d += 1) {
+      const [x, , z] = line.at(d);
+      close(Math.hypot(x, z), 60, 0.1);
+      const bend = turnOf(line.headingAt(d), line.headingAt(d + 5));
+      expect(bend * way).toBeGreaterThan(0.05);
+      expect(bend * way).toBeLessThan(0.12);
+    }
+  }
+});
+
+test("a road that ends beside a closed one joins it, and a race round it keeps to the loop", () => {
+  const roads = [circle(60), road([200, 0, 0], [72, 0, 0])];
+  const g = buildGraph(roads);
+  const via = [0.2, 0.5, 0.8].map((t) => [60 * Math.cos(t * 2 * Math.PI), 0, 60 * Math.sin(t * 2 * Math.PI)]);
+  close(courseLine(g, lanesOf(roads), via, true).length, 2 * Math.PI * 60, 1);
+  expect(courseLine(g, lanesOf(roads), [[200, 0, 0], [-60, 0, 0]]) === null).toBe(false);
+});
+
+test("the next corner is told of round a loop's end too, and never one behind on an open course", () => {
+  const box = [road([0, 0, 0], [200, 0, 0]), road([200, 0, 0], [200, 0, 200]), road([200, 0, 200], [0, 0, 200]), road([0, 0, 200], [0, 0, 0])];
+  const loop = courseLine(buildGraph(box), lanesOf(box), [[100, 0, 0], [200, 0, 100], [100, 0, 200], [0, 0, 100]], true);
+  const first = loop.turns.reduce((a, b) => (b.d < a.d ? b : a));
+  const last = loop.turns.reduce((a, b) => (b.d > a.d ? b : a));
+  const past = loop.turnAhead(last.d + 1, 300);
+  close(past.in, loop.length - last.d - 1 + first.d, 0.01);
+  expect(loop.turnAhead(last.d + 1, 10)).toBe(null);
+  const open = right();
+  close(open.turnAhead(open.turns[0].d - 30, 160).in, 30, 0.01);
+  expect(open.turnAhead(open.turns[0].d + 1, 1000)).toBe(null);
+});
+
+test("a loop's finish arch stands at its start", () => {
+  const roads = [circle(60)];
+  const g = buildGraph(roads);
+  const line = courseLine(g, lanesOf(roads), [0.2, 0.5, 0.8].map((t) => [60 * Math.cos(t * 2 * Math.PI), 0, 60 * Math.sin(t * 2 * Math.PI)]), true);
+  const up = dressingOf(g, lanesOf(roads), line, { start: 40, closed: true });
+  expect(up.map((p) => p.piece)).toEqual(["finish"]);
+  close(line.closest(up[0].at).d, 40, 0.5);
+});
+
 test("a track's own curve makes a line the same way", () => {
   const curve = { length: 2 * Math.PI * 50, at: (t) => [50 * Math.cos(t * 2 * Math.PI), 0, 50 * Math.sin(t * 2 * Math.PI)] };
   const line = trackLine(curve, 5.5);

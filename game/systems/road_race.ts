@@ -36,7 +36,7 @@ const links = [...Array(RIVALS).keys()].map((i) => pw.object("road_race", `rival
 const S = pw.component("seat");
 const s = fieldsOf(S, ["raceCourse", "racePrize", "raceMedal", "raceBest", "raceNew", "raceBlocked", "phase", "racerShown", "placeOpen", "placeKind", "placeDone", "placeCourse", "menuOpen"]);
 const K = pw.component("kart");
-const ZEROES = ["progress", "raceTime", "lapStart", "lastLap", "bestLap", "finished", "boost", "driftDir", "charge", "held", "airborne", "place", "penalty", "rolledFor",
+const ZEROES = ["progress", "raceTime", "lapStart", "lastLap", "bestLap", "lapsDone", "finished", "boost", "driftDir", "charge", "held", "airborne", "place", "penalty", "rolledFor",
   "steerAsk", "gasAsk", "brakeAsk", "driftAsk", "respawnAsk", "checks", "lost", "parked", "turn", "turnIn"];
 const k = fieldsOf(K, [...ZEROES, "course", "laps", "lastT", "phase", "clock", "human"]);
 const player = pw.field("controls", "player");

@@ -1,6 +1,6 @@
 // How a road is cut into pieces (systems/curves.ts): wherever a cut lands beside one of the author's points, no
 // piece starts or ends on two points nearly at one place, none folds, and pieces that meet share one point exactly.
-import { SHORTEST, apart, bezier, cutsOf, measure, opening, piece, stepped, taperPaint } from "../systems/curves";
+import { SHORTEST, apart, bezier, carriesOn, cutsOf, measure, opening, piece, roundStep, stepped, stretchesOf, taperPaint } from "../systems/curves";
 
 const minus = (a, b) => a.map((v, i) => v - b[i]);
 const far = (a, b) => Math.hypot(...minus(a, b));
@@ -190,4 +190,58 @@ test("a short span after the cut is shared, not run past", () => {
   const spans = spansOf(piece(r, r.lengths[31] - 0.1, r.total));
   expect(spans.length).toBe(3);
   for (const c of spans.slice(0, 2)) expect(far(c[0], c[3])).toBeGreaterThan(SHORTEST);
+});
+
+// A closed oval, its length no whole number of dashes: four quarter turns of 40 m with a straight between two pairs.
+const Q = 40 * 0.5523;
+const OVAL = { closed: true, points: [
+  [[0, 0, 0], [-10, 0, 0], [10, 0, 0]], [[30, 0, 0], [-10, 0, 0], [Q, 0, 0]], [[70, 0, 40], [0, 0, -Q], [0, 0, Q]], [[30, 0, 80], [Q, 0, 0], [-10, 0, 0]],
+  [[0, 0, 80], [10, 0, 0], [-Q, 0, 0]], [[-40, 0, 40], [0, 0, Q], [0, 0, -Q]],
+].map(([position, handle_in, handle_out]) => ({ position, handle_in, handle_out })) };
+// (Its last point's handle out and its first's handle in make the turn that closes it.)
+OVAL.points[0].handle_in = [-Q, 0, 0];
+
+test("a closed road's pieces meet where it meets itself, at one point and heading one way", () => {
+  const o = measure(OVAL), half = o.total / 2;
+  const first = piece(o, 0, half), last = piece(o, half, o.total), a = first[0], b = last[last.length - 1];
+  expect(o.total).toBeGreaterThan(300);
+  expect(far(a.position, b.position)).toBeLessThan(1e-9);
+  const way = (v) => v.map((x) => x / Math.hypot(...v));
+  expect(far(way(a.handle_out), way(b.handle_in.map((x) => -x)))).toBeLessThan(1e-6);
+});
+
+test("a closed road's dashes go a whole number of times round it, an open one's stay as they are", () => {
+  for (const total of [464.43, 5, 17.9, 18.1, 1250]) {
+    const step = roundStep(total, 12, true), times = total / step;
+    expect(Math.abs(times - Math.round(times))).toBeLessThan(1e-9);
+    expect(Math.round(times)).toBeGreaterThan(0);
+    // Never further off than half a dash period shared among them.
+    if (total > 12) expect(Math.abs(step - 12)).toBeLessThan(6 / Math.round(times) + 1e-9);
+    expect(roundStep(total, 12, false)).toBe(12);
+  }
+});
+
+// Pieces from their ends: [0, 40, 100] is one from 0 to 40 and one from 40 to 100.
+const run = (...ds) => ds.slice(1).map((d1, i) => ({ d0: ds[i], d1, kind: "road" }));
+
+test("an open road's stretches stop at its junctions, its bridges and its ends", () => {
+  const pieces = [...run(0, 40, 90), ...run(110, 200), { d0: 200, d1: 230, kind: "bridge" }, ...run(230, 300, 400)];
+  const road = (q) => q.kind !== "bridge";
+  expect(stretchesOf(pieces, 400, false, road)).toEqual([{ of: [0, 1], ring: false }, { of: [2], ring: false }, { of: [4, 5], ring: false }]);
+  expect(carriesOn(pieces[5], pieces[0], 400, false)).toBe(false);
+  expect(stretchesOf([], 400, false)).toEqual([]);
+});
+
+test("a closed road with a junction runs on through the place where it meets itself, in one stretch", () => {
+  const road = (q) => q.kind !== "bridge";
+  // One junction: a single stretch, from its far side round to its near side.
+  expect(stretchesOf([...run(0, 40, 90), ...run(110, 250, 400)], 400, true)).toEqual([{ of: [2, 3, 0, 1], ring: false }]);
+  // Two: the stretch between them stays its own.
+  expect(stretchesOf([...run(0, 90), ...run(110, 250), ...run(270, 400)], 400, true)).toEqual([{ of: [1], ring: false }, { of: [2, 0], ring: false }]);
+  // None: the whole ring, its last piece carrying on into its first.
+  expect(stretchesOf(run(0, 200, 400), 400, true)).toEqual([{ of: [0, 1], ring: true }]);
+  expect(stretchesOf(run(0, 400), 400, true)).toEqual([{ of: [0], ring: true }]);
+  // Something at that very place breaks it there: a junction's mouth, or a bridge.
+  expect(stretchesOf([...run(12, 200, 388)], 400, true)).toEqual([{ of: [0, 1], ring: false }]);
+  expect(stretchesOf([{ d0: 0, d1: 30, kind: "bridge" }, ...run(30, 200, 400)], 400, true, road)).toEqual([{ of: [1, 2], ring: false }]);
 });

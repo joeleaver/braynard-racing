@@ -1,5 +1,5 @@
 import { followedFields, roadAsBuilt } from "./road/as_built";
-import { finer, piece } from "../systems/curves";
+import { carriesOn, finer, piece, roundStep, stretchesOf } from "../systems/curves";
 import { buildFill } from "./road/fill";
 import { REACH_EVERY, bedBottom, clearSections, fitBanks, groundOf, pointFrames } from "./road/ground_fit";
 import { buildJunction } from "./road/junction";
@@ -32,7 +32,9 @@ pw.defineComponent("road", {
     const reach = groundOf(object);
     // The road's curve, eased onto the table of each junction it meets.
     const built = roadAsBuilt(object, { id: object.id, name: object.name, components: object.components }, road.terrain);
-    const { m, path, bridge, mouths: tables } = built, rep = p.repeat;
+    const { m, path, bridge, mouths: tables } = built;
+    // A closed road's dashes are a hair longer or shorter apart, so that they run on over the place where it meets itself.
+    const loop = !!object.components.curve.closed, rep = roundStep(m.total, p.repeat, loop);
     if (bridge) bridge[1] = Math.min(m.total, bridge[1]);
     // Where the road meets its junctions: it leaves a gap within each one's mouth.
     const gaps = [];
@@ -60,7 +62,9 @@ pw.defineComponent("road", {
     // far end carries the level section.
     // A bridge's deck is level too, so a natural road eases to level where it meets one.
     const levelEnds = gaps.slice();
-    if (bridge) levelEnds.push(bridge);
+    // (Round a closed road, one that starts or ends where the road meets itself is met from the other side too.)
+    const turns = loop ? [0, -m.total, m.total] : [0];
+    if (bridge) for (const t of turns) levelEnds.push([bridge[0] + t, bridge[1] + t]);
     if (natural && levelEnds.length) {
       const eased = [];
       for (const q of pieces) {
@@ -81,7 +85,7 @@ pw.defineComponent("road", {
       pieces = eased;
     }
     const bridgeEnds = [];
-    for (const pc of pieces) if (pc.kind === "bridge") bridgeEnds.push(pc.d0, pc.d1);
+    for (const pc of pieces) if (pc.kind === "bridge") for (const t of turns) bridgeEnds.push(pc.d0 + t, pc.d1 + t);
     // How deep the bank runs at a distance along the road: deep at a bridge's ends, easing back.
     const deepAt = (d) => {
       let near = Infinity;
@@ -105,7 +109,7 @@ pw.defineComponent("road", {
         }
       }
     }
-    const tailAt = (d) => tails.find((t) => Math.abs(t.at - d) < 0.01);
+    const tailAt = (d) => tails.find((t) => turns.some((turn) => Math.abs(t.at + turn - d) < 0.01));
     const count = pieces.length;
     // Each span's curve points (over a Height Map, at most REACH_EVERY metres apart); the joint between two
     // spans is one point, exactly.
@@ -120,21 +124,25 @@ pw.defineComponent("road", {
       lastEnd = d1;
       spanPoints.push(points);
     }
+    // The stretches of road between junctions and bridges, each of spans joined end to end. Round a closed road one runs
+    // on through the place where the road meets itself, whose two ends are one point, exactly.
+    const stretches = stretchesOf(pieces, m.total, loop, (q) => q.kind !== "bridge");
+    if (count && carriesOn(pieces[count - 1], pieces[0], m.total, loop)) spanPoints[count - 1][spanPoints[count - 1].length - 1].position = spanPoints[0][0].position;
     // Over a Height Map every point of an unbroken stretch of road (spans joined end to end, between
     // junctions and bridges) carries its own section, its banks reaching the ground: a point without one
     // would take the Sweep's shared outline (the first point's) rather than ease between its neighbours.
     // Each section is placed in its own point's frame, as the Sweep draws it there. The stretch is fitted
     // at once, so the two spans meeting at a joint carry the same banks there, over a bottom no higher than
     // either span's. Off the map a bank is as deep as it is with no Height Map (deepAt near a bridge).
-    const fitStretch = (k0, k1) => {
-      const all = [], levels = [], along = [], of = [];       // of[j][i]: the frame of span k0 + j's point i
-      for (let k = k0; k <= k1; k++) {
+    const fitStretch = ({ of: spans, ring }) => {
+      const all = [], levels = [], along = [], of = [];       // of[j][i]: the frame of span spans[j]'s point i
+      for (const k of spans) {
         const pts = spanPoints[k], { d0, d1, levelStart, levelEnd } = pieces[k], idx = [];
         let d = d0;
         pts.forEach((q, i) => {
           if (i > 0) d += Math.hypot(q.position[0] - pts[i - 1].position[0], q.position[2] - pts[i - 1].position[2]);
           const lvl = natural && EASE_LOFT && ((i === 0 && levelStart) || (i === pts.length - 1 && levelEnd));
-          if (i === 0 && k > k0) {
+          if (i === 0 && of.length) {
             // The joint: the span before's last point, heading on as this span's first does.
             const f = all.length - 1;
             all[f] = { position: all[f].position, handle_in: all[f].handle_in, handle_out: q.handle_out };
@@ -149,17 +157,20 @@ pw.defineComponent("road", {
         });
         of.push(idx);
       }
-      const t0 = tailAt(pieces[k0].d0), t1 = tailAt(pieces[k1].d1), end = all.length - 1;
+      const t0 = tailAt(pieces[spans[0]].d0), t1 = tailAt(pieces[spans[spans.length - 1]].d1), end = all.length - 1;
       const { deep, lows } = fitBanks(reach, pointFrames(all), roadBanks(p, natural, levels), natural ? p.natural.depth : p.depth, false, {
         offMap: (i) => (natural ? Math.max(p.natural.depth, deepAt(along[i])) : p.depth),
         atLeast: (i, b) => (i === 0 && t0 ? t0.deep[b] : i === end && t1 ? t1.deep[b] : undefined),
         with: (i) => (i === 0 && t0 ? t0.on : i === end && t1 ? t1.on : null),
       });
+      // Round a closed road with no gap the first section and the last are one place: both take the deeper banks.
+      if (ring) deep[0] = deep[end] = deep[0].map((t, b) => Math.max(t, deep[end][b]));
       // One bottom per span, the lowest under any of its sections; at a joint, the lower of the two spans'.
       const spanLow = of.map((idx) => Math.min(...idx.map((f) => lows[f])));
-      const bottomAt = (j, i) => Math.min(spanLow[j], i === 0 && j > 0 ? spanLow[j - 1] : Infinity, i === of[j].length - 1 && j + 1 < of.length ? spanLow[j + 1] : Infinity);
+      const beside = (j) => spanLow[ring ? (j + of.length) % of.length : j] ?? Infinity;
+      const bottomAt = (j, i) => Math.min(spanLow[j], i === 0 ? beside(j - 1) : Infinity, i === of[j].length - 1 ? beside(j + 1) : Infinity);
       of.forEach((idx, j) => {
-        const pts = spanPoints[k0 + j], { levelStart, levelEnd } = pieces[k0 + j];
+        const pts = spanPoints[spans[j]], { levelStart, levelEnd } = pieces[spans[j]];
         idx.forEach((f, i) => {
           const lvl = natural && EASE_LOFT && ((i === 0 && levelStart) || (i === pts.length - 1 && levelEnd));
           pts[i].section = roadSection(p, natural, lvl, { left: deep[f][0], right: deep[f][1], bottom: bottomAt(j, i) }).outline;
@@ -171,39 +182,40 @@ pw.defineComponent("road", {
       if (t1) t1.section = naturalSection(p, true, undefined, { left: deep[end][0], right: deep[end][1], bottom: Math.min(t1.low, bottomAt(of.length - 1, of[of.length - 1].length - 1)) });
     };
     if (reach && !form) {
-      for (let k = 0; k < count; ) {
-        if (pieces[k].kind === "bridge") { k++; continue; }
-        let e = k;
-        while (e + 1 < count && pieces[e + 1].kind !== "bridge" && Math.abs(pieces[e + 1].d0 - pieces[e].d1) < 0.01) e++;
-        fitStretch(k, e);
-        k = e + 1;
-      }
+      stretches.forEach(fitStretch);
       // A tail with no road meeting it (a bridge at the curve's end) keeps its own fit.
       for (const t of tails) if (!t.section) t.section = naturalSection(p, true, undefined, { left: t.deep[0], right: t.deep[1], bottom: t.low });
     }
     const name = (k) => "span " + (k + 1);
     const out = [];
-    let cutRun = [], cuts = 0;
-    const flushCut = () => {
-      if (cutRun.length >= 2) {
-        cuts++;
-        if (form) clearSections(reach, cutRun, p, form, tables).forEach((sec, i) => { cutRun[i].section = sec; });
-        out.push({
-          name: "clear " + cuts,
-          components: {
-            world_shape: { shape: "Sweep", operation: "Subtract", outline: form ? cutRun[0].section : cutSection(p, natural), follow: "Upright", rings: "Square", interval: road.interval },
-            curve: { closed: false, points: cutRun },
-          },
-        });
+    let cuts = 0;
+    // The cutting runs as one Sweep along each unbroken stretch of road (no joints between cuts,
+    // whose meeting end faces built badly), broken only at junction gaps and bridges.
+    const cutAlong = (spans) => {
+      const run = [];
+      for (const k of spans) {
+        const strip = spanPoints[k].map((q) => ({ position: q.position, handle_in: q.handle_in, handle_out: q.handle_out }));
+        if (run.length) run[run.length - 1].handle_out = strip.shift().handle_out;
+        run.push(...strip);
       }
-      cutRun = [];
+      if (run.length < 2) return;
+      cuts++;
+      if (form) clearSections(reach, run, p, form, tables).forEach((sec, i) => { run[i].section = sec; });
+      out.push({
+        name: "clear " + cuts,
+        components: {
+          world_shape: { shape: "Sweep", operation: "Subtract", outline: form ? run[0].section : cutSection(p, natural), follow: "Upright", rings: "Square", interval: road.interval },
+          curve: { closed: false, points: run },
+        },
+      });
     };
     for (let k = 0; k < count; k++) {
       const { d0, d1, kind, levelStart, levelEnd } = pieces[k];
       const isBridge = kind === "bridge";
       const points = spanPoints[k];
-      const joinsBefore = k > 0 && Math.abs(pieces[k - 1].d1 - d0) < 0.01;
-      const joinsAfter = k + 1 < count && Math.abs(pieces[k + 1].d0 - d1) < 0.01;
+      // The spans it joins; a closed road's last and its first are neighbours too, where both reach the place it meets itself.
+      const joined = (a, b) => carriesOn(pieces[a], pieces[b], m.total, loop);
+      const k0 = (k + count - 1) % count, k1 = (k + 1) % count, before = joined(k0, k) ? k0 : -1, after = joined(k, k1) ? k1 : -1;
       // Over a Height Map every point of a road span carries its own section already (fitStretch), of the
       // fitted shape, whose bands (and so faces) are numbered as its own.
       const bed = form && !isBridge, fitted = reach && !isBridge && !bed;
@@ -216,12 +228,13 @@ pw.defineComponent("road", {
         if (EASE_LOFT && levelStart) points[0].section = bedSection(p, form, true, bottom).outline;
         if (EASE_LOFT && levelEnd) points[points.length - 1].section = bedSection(p, form, true, bottom).outline;
       } else if (!fitted && deepSpan) {
-        // Every point carries its own section (a loft), by its distance along: the chord length from d0.
+        // Every point carries its own section (a loft), by its distance along: the chord length from d0, and at the
+        // last the span's own end, so that the span it meets there is as deep (chords fall short round a bend).
         let along = d0;
         points.forEach((q, i) => {
           if (i > 0) along += Math.hypot(q.position[0] - points[i - 1].position[0], q.position[2] - points[i - 1].position[2]);
           const lvl = EASE_LOFT && ((i === 0 && levelStart) || (i === points.length - 1 && levelEnd));
-          q.section = naturalSection(p, lvl, deepAt(Math.min(along, d1))).outline;
+          q.section = naturalSection(p, lvl, deepAt(i === points.length - 1 ? d1 : Math.min(along, d1))).outline;
         });
       } else if (!fitted && EASE_LOFT && natural && !isBridge && (levelStart || levelEnd)) {
         const flatSec = naturalSection(p, true).outline;
@@ -252,6 +265,7 @@ pw.defineComponent("road", {
       // unbroken across a span that isn't a whole number of periods (the EASE metres before a junction), past a
       // junction and over a bridge.
       if (d0 > 0.0005) lines = Object.assign(lines || {}, { phase: Math.round(d0 * 1000) / 1000 });
+      if (rep !== p.repeat) lines = Object.assign(lines || {}, { period: Math.round(rep * 1e5) / 1e5 });
       const a = points[0].position, b = points[points.length - 1].position;
       out.push({
         name: name(k),
@@ -264,7 +278,7 @@ pw.defineComponent("road", {
           road_segment: {
             road: object.name, index: k + 1, kind: isBridge ? "bridge" : "road", profile: profileName(road.profile),
             start: Math.round(d0 * 1000) / 1000, length: Math.round((d1 - d0) * 1000) / 1000,
-            previous: joinsBefore ? name(k - 1) : "", next: joinsAfter ? name(k + 1) : "",
+            previous: before >= 0 ? name(before) : "", next: after >= 0 ? name(after) : "",
             start_x: a[0], start_y: a[1], start_z: a[2], end_x: b[0], end_y: b[1], end_z: b[2],
           },
         },
@@ -292,16 +306,9 @@ pw.defineComponent("road", {
           out.push({ name: "abutment " + end, components: { world_shape: tail, curve: { closed: false, points: pts }, material: { asset: GRASS } } });
         }
       }
-      // The cutting runs as one Sweep along each unbroken stretch of road (no joints between cuts,
-      // whose meeting end faces built badly), broken only at junction gaps and bridges.
-      if (cutting) {
-        const strip = (q) => ({ position: q.position, handle_in: q.handle_in, handle_out: q.handle_out });
-        if (!isBridge) {
-          if (!cutRun.length) cutRun.push(...points.map(strip));
-          else { cutRun[cutRun.length - 1].handle_out = points[0].handle_out; cutRun.push(...points.slice(1).map(strip)); }
-        }
-        if (isBridge || !joinsAfter) flushCut();
-      }
+      // Each stretch's cutting comes after the last of its spans, or after the bridge that one runs onto.
+      const cutsAfter = isBridge ? (before === k - 1 ? before : -1) : after === k + 1 && pieces[after].kind === "bridge" ? -1 : k;
+      if (cutting) for (const s of stretches) if (Math.max(...s.of) === cutsAfter) cutAlong(s.of);
     }
     return inLayers(out.concat(turnLanes(object, road, built)));
   },

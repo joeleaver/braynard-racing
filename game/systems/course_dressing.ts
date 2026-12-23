@@ -130,6 +130,8 @@ export function dressingOf(g, lanes, line, course) {
     const far = ahead ? BEHIND : PAST + 13;
     out.push({ piece, at: [from[0] + way[0] * far, from[1], from[2] + way[1] * far], heading: facing(way) });
   }
-  if (!course.closed) out.push({ piece: "finish", at: line.at(course.finish), heading: facing(line.headingAt(course.finish)) });
+  // A loop finishes where it starts.
+  const finish = course.closed ? course.start : course.finish;
+  out.push({ piece: "finish", at: line.at(finish), heading: facing(line.headingAt(finish)) });
   return out;
 }

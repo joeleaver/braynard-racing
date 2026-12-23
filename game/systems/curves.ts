@@ -3,6 +3,32 @@
 // and the signs (components/road_sign.ts). It stands here, registering nothing, so tests can import it: they can't import
 // anything in components/.
 
+// The step nearest `step` that goes a whole number of times into a closed line `total` metres long, so whatever is laid
+// out by it (a road's dashes) carries on over the place where the line meets itself. An open line keeps `step`.
+export const roundStep = (total, step, closed) => (closed ? total / Math.max(1, Math.round(total / step)) : step);
+
+// Whether piece `b` of a line carries on from piece `a` ({d0, d1}, metres along it): it starts where `a` ends, or, round
+// a closed line `total` metres long, `a` ends and `b` starts at the place where the line meets itself.
+export const carriesOn = (a, b, total, closed) => Math.abs(b.d0 - a.d1) < 0.01 || (closed && b.d0 < 0.01 && a.d1 > total - 0.01);
+
+// The unbroken stretches among a line's pieces, those `takes` turns down breaking it as a gap does: for each, its pieces'
+// numbers in order (`of`), and whether it is the whole of a closed line (`ring`: its last piece carries on into its
+// first). A stretch through the place where a closed line meets itself is one stretch: the last pieces, then the first.
+export function stretchesOf(pieces, total, closed, takes = () => true) {
+  const out = [];
+  pieces.forEach((q, k) => {
+    if (!takes(q)) return;
+    const run = out[out.length - 1], before = run && run.of[run.of.length - 1];
+    if (run && before === k - 1 && Math.abs(q.d0 - pieces[before].d1) < 0.01) run.of.push(k);
+    else out.push({ of: [k], ring: false });
+  });
+  if (!closed || !out.length) return out;
+  const first = out[0], last = out[out.length - 1];
+  if (!carriesOn(pieces[last.of[last.of.length - 1]], pieces[first.of[0]], total, true)) return out;
+  if (first === last) { first.ring = true; return out; }
+  return [...out.slice(1, -1), { of: [...last.of, ...first.of], ring: false }];
+}
+
 // ---- The curve, measured as the engine measures it (32 straight steps per Bezier span) ----------
 export const STEPS = 32;
 // A cut this close to one of the author's curve points is made at the point (`piece`): a millimetre, the

@@ -1,7 +1,8 @@
 // A race on the county's roads (systems/road_race.ts), driven as a player would, in the scene that has
 // one: pulling in at the start area, the grid, giving up, starting again, leaving the road, and that
-// free roam comes back as it was. The line itself is tests/course_line.ts.
-import { courseAt, gridPlace } from "../data/courses";
+// free roam comes back as it was; and, on the Barnyard Loop, what only a lapped race has. The line itself is
+// tests/course_line.ts.
+import { courseAt, courseNumber, gridPlace } from "../data/courses";
 import { KARTS } from "./driver";
 
 const RACING = 1, ROAM = 3;
@@ -32,6 +33,8 @@ function roam(game, place) {
   goTo(game, place);
 }
 const pullIn = (game) => roam(game, "The Milk Run start");
+const LOOP = courseNumber("barnyard-loop");
+const pullInAtLoop = (game) => roam(game, "The Barnyard Loop start");
 /** A second player arrives in the county. */
 function join(game) {
   game.hold(2, "drive", "stick", [0, 0]);
@@ -117,8 +120,8 @@ test("starting over puts everyone back on the grid", (game) => {
   }
 });
 
-test("leaving the road puts you back where you left it, still racing", (game) => {
-  pullIn(game);
+/** From the grid of course `n`: off the road into the field, and put back where it was left, no further on. */
+function leaveTheRoad(game, n) {
   say(game, "start");
   game.run(340);
   game.hold(1, "drive", "stick", [0, 1]);
@@ -138,8 +141,18 @@ test("leaving the road puts you back where you left it, still racing", (game) =>
   expect(kart(game, "speed")).toBeLessThan(1);
   expect(Math.abs(kart(game, "progress") - progress)).toBeLessThan(0.01);
   expect(kart(game, "lost")).toBe(0);
-  expect(kart(game, "course")).toBe(1);
+  expect(kart(game, "course")).toBe(n);
   expect(race(game, "stage")).toBe(2);
+}
+
+test("leaving the road puts you back where you left it, still racing", (game) => {
+  pullIn(game);
+  leaveTheRoad(game, 1);
+});
+
+test("leaving a loop's track puts you back where you left it, still racing", (game) => {
+  pullInAtLoop(game);
+  leaveTheRoad(game, LOOP);
 });
 
 test("the player starts in the course's place on the grid, facing down the road", (game) => {
@@ -154,14 +167,15 @@ test("the player starts in the course's place on the grid, facing down the road"
 
 /**
  * Drive the race to its finish, following the way the leading rival went: its place is noted as it goes, and
- * aimed at from behind at the speed it had there. Ends on the very tick the finish is crossed.
+ * aimed at from behind at the speed it had there. Ends on the very tick the finish is crossed, or sooner, on
+ * the tick `enough` says so.
  */
-function driveToFinish(game) {
+function driveToFinish(game, enough = () => false) {
   const others = KARTS.filter((name) => name !== MINE);
   const trail = [];
   let on = 0;
-  for (let t = 0; t < 12000; t++) {
-    if (kart(game, "finished") > 0) {
+  for (let t = 0; t < 18000; t++) {
+    if (kart(game, "finished") > 0 || enough()) {
       game.hold(1, "drive", "stick", [0, 0]);
       return true;
     }
@@ -218,6 +232,68 @@ test("a finish is paid once and its time kept, the results show, and the race ca
   const at = game.object(MINE).position;
   game.run(120);
   expect(far(game, at)).toBeGreaterThan(5);
+});
+
+test("a loop is raced its laps round, each counted once, and its finish is paid once", (game) => {
+  pullInAtLoop(game);
+  say(game, "start");
+  const course = courseAt(LOOP);
+  expect([course.closed, kart(game, "course"), kart(game, "laps"), rivals(game)]).toEqual([true, LOOP, 3, 7]);
+  // On the grid it is just short of the line, not nearly a lap round.
+  expect(kart(game, "progress")).toBeLessThan(0);
+  expect(kart(game, "progress")).toBeGreaterThan(-0.05);
+  // The tick each lap is done, and how far round that was.
+  const done = [];
+  expect(driveToFinish(game, () => {
+    if (kart(game, "lapsDone") > done.length) done.push(kart(game, "progress"));
+    return false;
+  })).toBe(true);
+  expect(done.length).toBe(2);
+  done.forEach((at, i) => expect(Math.abs(at - (i + 1))).toBeLessThan(0.01));
+  expect(kart(game, "lapsDone")).toBe(3);
+  expect(Math.abs(kart(game, "progress") - 3)).toBeLessThan(0.01);
+  const finished = kart(game, "finished");
+  expect(kart(game, "bestLap")).toBeGreaterThan(30);
+  expect(kart(game, "bestLap") * 3).toBeLessThan(finished + 0.1);
+  const prize = course.prize[kart(game, "place") - 1];
+  expect(race(game, "paid")).toBe(prize);
+  expect(race(game, "record")).toBeCloseTo(Math.round(finished * 1000) / 1000, 4);
+  expect(kart(game, "checks")).toBe(course.checkpoints.length);
+  for (let i = 0; i < 40 && race(game, "stage") !== 3; i++) game.run(30);
+  expect(race(game, "stage")).toBe(3);
+  game.run(300);
+  expect(race(game, "paid")).toBe(prize);
+  expect(kart(game, "finished")).toBe(finished);
+});
+
+/** Reverse until `enough` says so, `most` ticks at the longest; true if it did. */
+function reverse(game, enough, most) {
+  game.hold(1, "drive", "stick", [0, -1]);
+  for (let t = 0; t < most && !enough(); t += 5) game.run(5);
+  return enough();
+}
+
+test("driving backwards round a loop earns nothing", (game) => {
+  pullInAtLoop(game);
+  say(game, "start");
+  game.run(340);
+  // Back past where the line's own metres begin: further behind, not nearly a lap ahead.
+  const from = kart(game, "progress");
+  expect(reverse(game, () => kart(game, "progress") < -0.06, 3000)).toBe(true);
+  expect(kart(game, "progress")).toBeLessThan(from);
+  expect([kart(game, "lapsDone"), kart(game, "lastLap"), kart(game, "finished"), race(game, "paid")]).toEqual([0, 0, 0, 0]);
+});
+
+test("back over a loop's line and across it again is not another lap", (game) => {
+  pullInAtLoop(game);
+  say(game, "start");
+  expect(driveToFinish(game, () => kart(game, "lapsDone") === 1)).toBe(true);
+  const lap = kart(game, "lastLap");
+  expect(reverse(game, () => kart(game, "progress") < 0.995, 3000)).toBe(true);
+  game.hold(1, "drive", "stick", [0, 1]);
+  for (let t = 0; t < 1200 && kart(game, "progress") < 1.005; t += 5) game.run(5);
+  expect(kart(game, "progress")).toBeGreaterThan(1.005);
+  expect([kart(game, "lapsDone"), kart(game, "lastLap"), kart(game, "finished")]).toEqual([1, lap, 0]);
 });
 
 test("leaving on the very tick after the finish still pays and keeps the time", (game) => {

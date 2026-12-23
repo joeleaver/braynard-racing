@@ -63,6 +63,7 @@ pw.defineComponent("kart", {
   held: doing(0, "1 while drift is held."),
   airborne: doing(0, "Seconds since the kart last touched the ground."),
   progress: doing(0, "Laps driven, as a number: 1.5 is half way round the second."),
+  lapsDone: pw.int(0, { group: "Doing", doc: "The most laps it has done: driven back over the line, it doesn't do one again." }),
   lastT: doing(-1, "Where on the track it was last tick, 0 to 1; -1 before the start."),
   raceTime: doing(0, "Seconds since the start."),
   lapStart: doing(0, "When the lap being driven started."),

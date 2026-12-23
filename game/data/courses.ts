@@ -31,6 +31,20 @@ export const COURSES = [
     prize: [120, 80, 50, 25, 25, 10, 10, 10],
     medals: { gold: 76, silver: 82, bronze: 92 },
   },
+  {
+    id: "barnyard-loop",
+    name: "The Barnyard Loop",
+    says: "Over barn hill, off the hop and round the bottom field, three times.",
+    via: [[-26.1, 62.9, 90.0], [-338.0, 66.5, 170.2], [-288.8, 58.8, 337.9], [-132.3, 62.2, 251.1]],
+    closed: true,
+    laps: 3,
+    start: 56,
+    checkpoints: [360, 660, 960],
+    field: 8,
+    slot: 6,
+    prize: [150, 100, 60, 30, 30, 15, 15, 15],
+    medals: { gold: 190, silver: 202, bronze: 225 },
+  },
 ];
 
 /** Course `n`, counted from 1 as a kart's and the race's cards do; undefined for 0. */

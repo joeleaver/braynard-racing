@@ -2,7 +2,7 @@
 import bpy
 
 import kart_grain
-from kart_spec import lin, spec
+from kart_spec import fast, lin, spec
 
 
 def node(nt, kind, **kw):
@@ -21,7 +21,7 @@ def ramp(nt, src, stops):
     return r.outputs[0]
 
 
-def make_material(kind, dirt=0.0, dirt_rgb=None, rust=0.0, rough=None, spangle=0.0):
+def make_material(kind, dirt=0.0, dirt_rgb=None, rust=0.0, rough=None, spangle=0.0, brushed=0.0, sky=0.0, worn=0.0):
     """A procedural material for baking: the part's tint (vertex colour Col) shaded with grain for its kind."""
     m = bpy.data.materials.new(kind); m.use_nodes = True
     nt = m.node_tree; L = nt.links.new
@@ -55,6 +55,8 @@ def make_material(kind, dirt=0.0, dirt_rgb=None, rust=0.0, rough=None, spangle=0
             tone = ramp(nt, one.outputs["Red"], [(0.1, 1 - 0.2 * k * spangle), (0.9, 1 + 0.12 * k * spangle)])
             mm = node(nt, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY"); mm.inputs["Factor"].default_value = 1
             L(out, mm.inputs[6]); L(tone, mm.inputs[7]); out = mm.outputs[2]
+    if brushed or sky or worn:  # polished metal has none of the clay's mottle
+        out, height = kart_grain.polished(nt, col, b, brushed, sky, worn); strength = 0.06 * brushed
     if kind == "wood":
         rest = node(nt, "ShaderNodeAttribute", attribute_name="rest").outputs["Vector"]
         sq = node(nt, "ShaderNodeVectorMath", operation="MULTIPLY"); sq.inputs[1].default_value = (0.12, 1, 1)
@@ -181,8 +183,17 @@ def make_material(kind, dirt=0.0, dirt_rgb=None, rust=0.0, rough=None, spangle=0
     return m
 
 
+def metal_share(kind, rough, metallic):
+    """How much of a mirror a colour is: its own "metallic", or by its kind; polished metal is fully metal."""
+    if metallic is not None: return metallic
+    return (1.0 if rough is not None and rough < 0.3 else 0.85) if kind == "metal" else 0.0
+
+
 MATS = {}
-def material(kind, dirt=0.0, dirt_rgb=None, rust=0.0, rough=None, metallic=None, spangle=0.0):
-    key = (kind, dirt, tuple(dirt_rgb) if dirt_rgb else None, rust, rough, metallic, spangle)
-    if key not in MATS: MATS[key] = make_material(kind, dirt, dirt_rgb, rust, rough, spangle)
+def material(kind, dirt=0.0, dirt_rgb=None, rust=0.0, rough=None, metallic=None, spangle=0.0, brushed=0.0, sky=0.0, worn=0.0):
+    key = (kind, dirt, tuple(dirt_rgb) if dirt_rgb else None, rust, rough, metallic, spangle, brushed, sky, worn)
+    if key not in MATS:
+        MATS[key] = m = make_material(kind, dirt, dirt_rgb, rust, rough, spangle, brushed, sky, worn)
+        if fast and kind == "metal":  # nothing is baked: show it as it will ship (a bake needs it unmetallic, or it is black)
+            m.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = metal_share(kind, rough, metallic)
     return MATS[key]

@@ -1,5 +1,6 @@
-"""Two finishing steps for build_kart.py's parts: lying a part on another's surface, and shipping one as drawn.
+"""Finishing steps for build_kart.py's parts: setting a part on another's surface, and shipping one as drawn.
 
+land     a collar slides along its own axis until it stands on the surface behind it
 drape    a badge, number or patch follows the curve of the panel it is on, instead of standing off it as a flat plate
 keep     a part whose outline matters (a number disc, thin fins) skips the decimation that dents round edges
 """
@@ -15,6 +16,7 @@ KEEP = "keep"  # point attribute: 1 on parts that ship as modelled
 
 
 FRONTED = ("plate", "turned")  # parts with a front and a back; any other lies either way round
+ONE_WAY = (*FRONTED, "can")  # parts whose spec says which way their axis points: they land only backward along it
 FAR = 0.15  # metres: a part that would move further than this onto its panel is heading for the wrong side of it
 
 
@@ -76,6 +78,44 @@ def drape(objs, target, centre, axis, flatten=1.0, name="part"):
                          "lies on, or give drape_axis")
 
 
+def ways(p, name):
+    """The ways part p may face when it lands: its own, and the other way round too if its shape has no front."""
+    n = facing(p)
+    if n is None:
+        raise ValueError(f'{name}: a {p["type"]} has no face to stand on; say which way it faces with land_axis')
+    n = Vector(n).normalized()
+    return [n] if p["type"] in ONE_WAY else [n, -n]
+
+
+def behind(target, at, n, reach=2.0):
+    """The first of the target's surfaces that faces along n, going back along n from a point, or None."""
+    start = Vector(at)
+    while reach > 0:
+        hit, normal, _, far = target.ray_cast(start, -n, reach)
+        if hit is None or normal.dot(n) > 0: return hit
+        start, reach = hit - n * 1e-4, reach - far - 1e-4  # the back of a surface: carry on from just past it
+    return None
+
+
+def land(objs, target, centre, facings, sink=0.0, name="part"):
+    """Slide a part so that centre stands on the target (a BVHTree) behind it, sunk in by sink: along the one of facings (the
+    ways it may face) with the nearest surface. Returns the way it faces and the slide without the sink, which is how far
+    anything measured from the part's old place has moved."""
+    centre = Vector(centre)
+    found = [(hit, Vector(n).normalized()) for n in facings if (hit := behind(target, centre, Vector(n).normalized()))]
+    if not found:
+        raise ValueError(f"{name}: nothing behind it to land on, facing "
+                         f"{' or '.join(str(tuple(round(x, 2) for x in n)) for n in facings)}; see land_axis")
+    hit, n = min(found, key=lambda f: (f[0] - centre).length)
+    by = hit - centre - n * sink
+    for o in objs:
+        for v in o.data.vertices:
+            v.co += by
+        o.data.update()
+    print(f"LANDED {name} at {tuple(round(x, 4) for x in hit)}")
+    return n, hit - centre
+
+
 def mark_keep(objs):
     for o in objs:
         a = o.data.attributes.new(KEEP, "FLOAT", "POINT")
@@ -119,7 +159,21 @@ def decimate(o, want):
         bpy.ops.object.join()
 
 
-def part_overlaps(objs, rounds=4):
+def flat_faces(o):
+    """Lay each selected face of a mesh in edit mode flat on its own, clear of every other, for the packing to place."""
+    bm = bmesh.from_edit_mesh(o.data)
+    layer = bm.loops.layers.uv.verify()
+    for n, f in enumerate(f for f in bm.faces if f.select):
+        u = f.calc_tangent_edge()
+        v = f.normal.cross(u)
+        at = f.calc_center_median()
+        for loop in f.loops:
+            d = loop.vert.co - at
+            loop[layer].uv = (d.dot(u) + 10 + 2 * n, d.dot(v) + 10)  # metres; no part is near two metres long
+    bmesh.update_edit_mesh(o.data)
+
+
+def part_overlaps(objs, rounds=6):
     """Lay out again, face by face, whatever the unwrap folded over itself: two pieces of surface sharing a patch of
     the atlas show each other's shading. Call in edit mode with every face selected; it leaves them selected."""
     tools = bpy.context.scene.tool_settings
@@ -134,7 +188,10 @@ def part_overlaps(objs, rounds=4):
         print(f"UV OVERLAPS {found} faces")
         if not found:
             break
-        bpy.ops.uv.smart_project(angle_limit=math.radians(1 if turn else 25), island_margin=0.003)
+        if turn:
+            for o in objs: flat_faces(o)
+        else:
+            bpy.ops.uv.smart_project(angle_limit=math.radians(25), island_margin=0.003)
         bpy.ops.mesh.select_all(action="SELECT")
         bpy.ops.uv.select_all(action="SELECT")
         bpy.ops.uv.average_islands_scale()

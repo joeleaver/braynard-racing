@@ -1,34 +1,50 @@
 """Wheels for build_kart.py: balloon, drum and lugged tyres, and the crisp ribbed or tractor ones."""
+import json
 import math
 
+import bmesh
 from mathutils import Matrix
 
 import kart_shapes
-from kart_mesh import cylinder, finish, join, lathe, new_obj, rounded_box, set_rest
+from kart_mesh import crisp, cylinder, finish, join, lathe, new_obj, rounded_box, set_rest
 from kart_spec import LUMPS
 
 
 def crafted_wheel(p):
-    """A wheel at shipping detail: a ribbed or tractor tyre on a hub dished and bossed on both sides."""
-    if p["tread"] not in ("ribbed", "tractor"):
-        raise ValueError(f'{p["name"]}: tread is "ribbed" or "tractor", not "{p["tread"]}"')
-    if extra := [k for k in ("stub", "cap", "style") if k in p]:
+    """A wheel at shipping detail: a smooth, ribbed or tractor tyre on a hub dished and bossed on both sides, or with a
+    cap of its own colour in a stepped dish."""
+    if p["tread"] not in kart_shapes.TREADS:
+        raise ValueError(f'{p["name"]}: tread is {" or ".join(map(json.dumps, kart_shapes.TREADS))}, not "{p["tread"]}"')
+    if extra := [k for k in ("stub", "style") if k in p]:
         raise ValueError(f'{p["name"]}: a wheel with a tread takes no {" or ".join(extra)}')
     r, w = p["radius"], p["width"]; side = 1 if p["pos"][0] > 0 else -1
     count = p.get("lugs", 12); tractor = p["tread"] == "tractor"
     tall = p.get("lug_height", r * 0.09) if tractor and count else 0.0; carcass = r - tall
     rim = carcass * p.get("hub_size", 0.54); segs = p.get("segments", 44)  # one count for both, so they meet in a true ring
-    tyre = lathe(p["name"], kart_shapes.tyre_profile(carcass, w, not tractor, rim), segs)
+    tyre = lathe(p["name"], kart_shapes.tyre_profile(carcass, w, p["tread"], rim), segs)
     parts = [finish(tyre, p["colour"], 0, lumps=0)]  # a true circle: a wobble would show as it spins
     if tractor and count:
         lugs = new_obj("lugs", kart_shapes.tractor_lugs(carcass, w, count, tall, p.get("lug_width", 0.46),
                                                         p.get("lug_sweep", 27)))
         set_rest(lugs, Matrix()); parts.append(finish(lugs, p["colour"], 0, lumps=0))
-    hub = lathe(p["name"] + "_hub", kart_shapes.hub_profile(rim, w, side), segs)
-    parts.append(finish(hub, p["hub"], 0, lumps=0))
+    if p.get("cap"):
+        hub, cap = kart_shapes.capped_hub_profiles(rim, w, side)
+        parts.append(crisp(lathe(p["name"] + "_cap", cap, segs // 2), p["cap"]))  # small: half the sides still look round
+        o = lathe(p["name"] + "_hub", hub, segs)
+        drop_barrel(o); parts.append(crisp(o, p["hub"]))
+    else:
+        hub = lathe(p["name"] + "_hub", kart_shapes.hub_profile(rim, w, side), segs)
+        parts.append(finish(hub, p["hub"], 0, lumps=0))
     o = join(parts, p["name"]); o.location = p["pos"]
     o.data.transform(Matrix.Translation((side * p.get("outset", 0.0), 0, 0)))
     return o
+
+
+def drop_barrel(o):
+    """Leave out the hub's barrel, the one band that runs from side to side: the tyre covers it all round."""
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    across = [f for f in bm.faces if min(v.co.x for v in f.verts) < 0 < max(v.co.x for v in f.verts)]
+    bmesh.ops.delete(bm, geom=across, context="FACES_ONLY"); bm.to_mesh(o.data); bm.free()
 
 
 def part_wheel(p, i):

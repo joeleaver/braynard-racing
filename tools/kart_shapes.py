@@ -32,9 +32,12 @@ def resolve_anchors(value, anchors, within=()):
 
 
 def fillet(points, radius, steps=6):
-    """A polyline with each inner corner rounded to an arc of (at most) the given radius."""
+    """A polyline with each inner corner rounded to an arc of (at most) the given radius, in so many steps; none leaves the
+    corners as they are."""
     pts = [Vector(p) for p in points]
     pts = pts[:1] + [b for a, b in zip(pts, pts[1:]) if (b - a).length > 1e-6]  # a repeated point is no corner
+    if steps < 1:
+        return [tuple(p) for p in pts]
     out = [pts[0]]
     for a, b, c in zip(pts, pts[1:], pts[2:]):
         u, v = (a - b).normalized(), (c - b).normalized()
@@ -107,6 +110,9 @@ def grain_coords(co, toward, size, bevel, order):
 RIBBED = [(0.0, 1.0), (0.17, 1.0), (0.215, 0.962), (0.275, 0.96), (0.32, 0.992), (0.55, 0.965), (0.76, 0.905),
           (0.91, 0.81), (0.985, 0.7)]
 TRACTOR = [(0.0, 1.0), (0.4, 0.997), (0.64, 0.982), (0.81, 0.94), (0.93, 0.865), (0.99, 0.77), (0.985, 0.69)]
+# A fat slick: a broad, barely crowned tread, round shoulders and a full sidewall that tucks in to the rim.
+SMOOTH = [(0.44, 1.0), (0.72, 0.967), (0.87, 0.912), (0.965, 0.825), (1.0, 0.725), (0.98, 0.62)]
+TREADS = {"ribbed": RIBBED, "tractor": TRACTOR, "smooth": SMOOTH}
 # The tyre's bead, r as a fraction of the hub's radius: it rolls in over the rim's lip and ends inside the metal. The
 # tyre has no bore of its own, so nothing of it can show through the rim.
 BEAD = [(0.93, 1.06), (0.76, 0.95)]
@@ -115,18 +121,42 @@ BEAD = [(0.93, 1.06), (0.76, 0.95)]
 HUB = [(0.95, 0), (0.92, 0.15), (0.8, 0.29), (0.52, 0.355), (0.42, 0.48), (0.46, 0.7), (0.82, 0.79), (0.925, 0.88),
        (0.9, 0.98), (0.78, 1.03), (-0.8, 1.02), (-0.87, 0.95), (-0.82, 0.87), (-0.42, 0.79), (-0.32, 0.62),
        (-0.34, 0.42), (-0.5, 0.2), (-0.52, 0)]
+# The outer half of a hub with a cap of its own colour, from the cap's foot out to the bead: (metres below the tyre's side,
+# r), both as fractions of the hub's radius, so a wide wheel's dish is no deeper than a narrow one's. A gently raised
+# middle, a recessed ring, a clear sloped step up and a broad rolled lip, the corners held tight by a narrow ring each.
+# The step is no deeper and the cap no taller than this because of their shadows in a low sun: on a deep, steep wall the
+# cap's crosses the lip's and leaves sharp bright notches.
+CAPPED_HUB = [(0.145, 0.31), (0.142, 0.38), (0.176, 0.47), (0.18, 0.69), (0.162, 0.714), (0.03, 0.784), (0.003, 0.808),
+              (0.0, 0.91), (0.02, 0.975), (0.085, 1.03)]
+CAP_TOP = 0.06  # how far below the tyre's side the middle of the cap comes
+# Its inner half: as HUB's, with fewer rings.
+CAPPED_HUB_BACK = [(-0.8, 1.02), (-0.87, 0.95), (-0.82, 0.87), (-0.42, 0.79), (-0.34, 0.45), (-0.52, 0.2), (-0.52, 0)]
 
 
-def tyre_profile(radius, width, ribbed, hub_radius):
-    """The outline to spin for a tyre, bead to bead: rounded, with two grooves round the crown if ribbed. Spin it with
+def tyre_profile(radius, width, tread, hub_radius):
+    """The outline to spin for a tyre, bead to bead: rounded, with the section of the given tread. Spin it with
     as many segments as its hub, so the line where the bead meets the rim is a true ring."""
-    half = [(x * width / 2, r * radius) for x, r in (RIBBED if ribbed else TRACTOR)]
+    half = [(x * width / 2, r * radius) for x, r in TREADS[tread]]
     half += [(x * width / 2, r * hub_radius) for x, r in BEAD]
-    return [(-x, r) for x, r in reversed(half[1:])] + half
+    return [(-x, r) for x, r in reversed(half) if x > 0] + half
 
 
 def hub_profile(radius, width, side):
     return [(side * x * width / 2, r * radius) for x, r in HUB]
+
+
+def capped_hub_profiles(radius, width, side):
+    """The hub with a stepped dish on its outside, and the round cap that sits in the middle in a colour of its own.
+    The cap's foot goes a little way in, so nothing shows between them."""
+    face = 0.99 * width / 2
+    at = lambda deep, r: (side * (face - deep * radius), r * radius)
+    foot = CAPPED_HUB[0]
+    outer = [at(foot[0] + 0.03, foot[1] - 0.02)] + [at(*q) for q in CAPPED_HUB]
+    inner = [(side * x * width / 2, r * radius) for x, r in CAPPED_HUB_BACK]
+    dome = [at(foot[0] + (CAP_TOP - foot[0]) * math.cos(a), (foot[1] + 0.02) * math.sin(a))
+            for a in (math.radians(d) for d in (0, 22, 45, 68, 90))]
+    dome[0] = (dome[0][0], 0.0)
+    return outer + inner, dome + [at(foot[0] + 0.03, foot[1] + 0.02)]
 
 
 def tractor_lugs(radius, width, count, height, lug_width=0.46, sweep=27.0, reach=0.9):
@@ -266,6 +296,8 @@ def row_width(stations):
 def steering_wheel(radius, thickness, spokes, spoke_width, boss, segments=60, ring=10):
     """A steering wheel lying in the XY plane, its face toward +Z: rim, spokes (their angles in degrees) and a domed
     boss, dished so the boss sits a little behind the rim."""
+    if segments < 3:
+        raise ValueError(f"a steering wheel needs at least 3 segments, not {segments}")
     bm = bmesh.new()
     rim = [[bm.verts.new(((radius + thickness * math.cos(b)) * math.cos(a), (radius + thickness * math.cos(b)) * math.sin(a),
                           thickness * math.sin(b)))

@@ -22,10 +22,16 @@ def set_rest(o, inv, order=(0, 1, 2)):
 
     Each part gets its own random offset, so no two boards share a grain (otherwise every board's pattern starts
     at its own centre and the same line runs through the middle of all of them)."""
-    a = o.data.attributes.new("rest", "FLOAT_VECTOR", "POINT")
+    a = o.data.attributes.get("rest") or o.data.attributes.new("rest", "FLOAT_VECTOR", "POINT")
     off = [random.uniform(-3, 3) for _ in range(3)]
     for v, d in zip(o.data.vertices, a.data):
         q = inv @ v.co; d.vector = (q[order[0]] + off[0], q[order[1]] + off[1], q[order[2]] + off[2])
+
+
+def shift_rest(o):
+    """Give a part that came with its own "rest" coordinates a random place in the pattern, as set_rest does."""
+    off = Vector([random.uniform(-3, 3) for _ in range(3)])
+    for d in o.data.attributes["rest"].data: d.vector = Vector(d.vector) + off
 
 
 CLOUDS = bpy.data.textures.new("lumps", "CLOUDS"); CLOUDS.noise_scale = 0.09
@@ -39,7 +45,8 @@ def finish(o, colour_name, subdiv=2, vary=0.0, lumps=None):
     rgh = c.get("roughness") if isinstance(c, dict) else None
     met = c.get("metallic") if isinstance(c, dict) else None
     spg = c.get("spangle", 0.0) if isinstance(c, dict) else 0.0
-    o.data.materials.clear(); o.data.materials.append(material(kind, dirt, drgb, rst, rgh, met, spg))
+    polish = [c.get(k, 0.0) if isinstance(c, dict) else 0.0 for k in ("brushed", "sky", "worn")]
+    o.data.materials.clear(); o.data.materials.append(material(kind, dirt, drgb, rst, rgh, met, spg, *polish))
     if subdiv:
         s = o.modifiers.new("subd", "SUBSURF"); s.levels = s.render_levels = subdiv
     lumps = LUMPS if lumps is None else lumps
@@ -80,6 +87,7 @@ def rounded_box(name, centre, size, bevel, tilt=(0, 0, 0), segments=3):
 
 def lathe(name, profile, segs=40):
     """Spin a closed 2D profile [(x, r), ...] round the X axis."""
+    if segs < 3: raise ValueError(f"{name}: it needs at least 3 segments round it, not {segs}")
     bm = bmesh.new()
     rings = []
     for k in range(segs):

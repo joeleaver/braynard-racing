@@ -6,7 +6,7 @@ import os
 import bpy
 
 import kart_surface
-from kart_materials import MATS
+from kart_materials import MATS, metal_share
 from kart_spec import here, scene, spec
 
 
@@ -15,6 +15,10 @@ def budget(name):
     for k in ("wheel_F", "wheel_R"):
         if name.startswith(k): return B[k]
     return B.get(name, B["other"])
+
+
+MARGIN = 8  # pixels each baked piece is spread past its edge
+GAP = MARGIN + 2  # pixels between one object's pieces and another's, so the margin round one never paints over the other
 
 
 def pack_cells(objs):
@@ -33,9 +37,29 @@ def pack_cells(objs):
         bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT")
         bpy.ops.uv.select_all(action="SELECT"); bpy.ops.uv.pack_islands(margin=0.004 if big else 0.008)
         bpy.ops.object.mode_set(mode="OBJECT")
-        pad = 0.003
+        pad = max(0.003, GAP / 2 * grid / spec.get("texture", 2048))
         for d in o.data.uv_layers.active.data:
             d.uv = [(at + pad + c * (side - 2 * pad)) / grid for at, c in zip((x, y), d.uv)]
+
+
+def pack_together(objs):
+    """Pack every object's islands into the one atlas, a full gap between them: the objects are baked in turn, and each
+    one's margin would paint over whatever of the others lay inside it."""
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs: o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT"); bpy.ops.uv.select_all(action="SELECT")
+    bpy.ops.uv.pack_islands(margin_method="FRACTION", margin=GAP / 2 / spec.get("texture", 2048))  # each side of an island
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+
+def soften(a, passes):
+    """A small blur, about a texel wide for each pass: keep it well inside the margin baked round each island."""
+    for _ in range(passes):
+        for axis in (0, 1):
+            p = a.take([0, *range(a.shape[axis]), a.shape[axis] - 1], axis)
+            n = a.shape[axis]; a = (p.take(range(n), axis) + 2 * p.take(range(1, n + 1), axis) + p.take(range(2, n + 2), axis)) / 4
+    return a
 
 
 def copy_obj(o, name):
@@ -62,6 +86,7 @@ def bake_game_mesh(meshes):
     kart_surface.part_overlaps(lows)
     bpy.ops.object.mode_set(mode="OBJECT")
     if spec.get("uv") == "cells": pack_cells(lows)
+    else: pack_together(lows)
     # bake straight onto the shipped mesh: it keeps each part's tint and grain coordinates through the
     # decimation, so its own procedural material paints it with no rays cast between two meshes
     size = spec.get("texture", 2048)
@@ -72,7 +97,7 @@ def bake_game_mesh(meshes):
             t.name = "bake"; t.image = img; m.node_tree.nodes.active = t
     for o in highs: o.hide_render = True  # the source parts must not shade the bake
     scene.render.engine = "CYCLES"; scene.cycles.device = "CPU"
-    bk = scene.render.bake; bk.margin = 8; bk.use_selected_to_active = False
+    bk = scene.render.bake; bk.margin = MARGIN; bk.use_selected_to_active = False
     bpy.ops.object.select_all(action="DESELECT")
     for o in lows: o.select_set(True)
     bpy.context.view_layer.objects.active = lows[0]
@@ -92,13 +117,22 @@ def bake_game_mesh(meshes):
         else:
             bpy.ops.object.bake(type=kind, use_selected_to_active=False, **extra)
         print("BAKED", k, flush=True)
+    patina = crease.get("patina")
+    if patina:  # a second, short-sighted look at the creases: only the joins themselves
+        scene.world = scene.world or bpy.data.worlds.new("bake"); scene.world.light_settings.distance = patina.get("reach", 0.03)
+        imgs["join"] = bpy.data.images.new("kart_join", size, size, is_data=True); target(imgs["join"])
+        for n, l in enumerate(lows):
+            for o in lows: o.hide_render = o is not l; o.select_set(o is l)
+            bpy.context.view_layer.objects.active = l
+            bpy.ops.object.bake(type="AO", use_selected_to_active=False, use_clear=n == 0)
+        for o in lows: o.hide_render = False; o.select_set(True)
+        print("BAKED join", flush=True)
     # metal map: bake each material's metalness as light, then pack it beside roughness (glTF: G rough, B metal)
     imgs["metal"] = bpy.data.images.new("kart_metal", size, size, is_data=True)
     for (kind, *_), m in MATS.items():
         bs_ = m.node_tree.nodes["Principled BSDF"]
-        rough_, metallic_ = _[3], _[4]  # (dirt, dirt_rgb, rust, rough, metallic, spangle)
-        polished = rough_ is not None and rough_ < 0.3  # polished metal is fully metal
-        mv = metallic_ if metallic_ is not None else (1.0 if polished else 0.85) if kind == "metal" else 0.0
+        rough_, metallic_ = _[3], _[4]  # (dirt, dirt_rgb, rust, rough, metallic, spangle, brushed, sky, worn)
+        mv = metal_share(kind, rough_, metallic_)
         bs_.inputs["Emission Color"].default_value = (mv, mv, mv, 1); bs_.inputs["Emission Strength"].default_value = 1
         rm = m.node_tree.nodes.get("rustmask")
         if rm and mv:  # rusted patches are no longer bare metal
@@ -108,12 +142,22 @@ def bake_game_mesh(meshes):
     target(imgs["metal"]); scene.cycles.samples = 1
     bpy.ops.object.bake(type="EMIT", use_selected_to_active=False); print("BAKED metal", flush=True)
     import numpy as np
+    for k in ("ao", "join") if crease.get("soften") else ():  # buried texels are black: melt the stair steps at their edge
+        if k in imgs:
+            soft = soften(np.array(imgs[k].pixels[:]).reshape(size, size, 4), crease["soften"])
+            imgs[k].pixels.foreach_set(soft.ravel().astype(np.float32))
     rgh = np.array(imgs["rough"].pixels[:]).reshape(-1, 4); met = np.array(imgs["metal"].pixels[:]).reshape(-1, 4)
     rgh[:, 0] = 1.0; rgh[:, 2] = met[:, 0]
+    if patina:  # tarnish gathers in metal's joins, brown and dull
+        near = 1 - np.array(imgs["join"].pixels[:]).reshape(-1, 4)[:, 0]; wide = 1 - np.array(imgs["ao"].pixels[:]).reshape(-1, 4)[:, 0]
+        grime = np.clip(near * patina.get("gain", 1.6) + wide * patina.get("spread", 0.35), 0, 1) * np.clip(met[:, 0] * 2.5, 0, 1)
+        grime = (grime * patina.get("strength", 0.8))[:, None]
+        rgh[:, 1] = np.clip(rgh[:, 1] + 0.3 * grime[:, 0], 0, 1)
     imgs["rough"].pixels.foreach_set(rgh.ravel().astype(np.float32))
     # crease shading: darken the colour where light can't reach, as clay photographs
     c = np.array(imgs["color"].pixels[:]).reshape(-1, 4); a = np.array(imgs["ao"].pixels[:]).reshape(-1, 4)[:, :1]
     dark = crease.get("strength", 0.55); c[:, :3] *= 1 - dark + dark * a
+    if patina: c[:, :3] *= 1 - grime * (1 - np.array(patina["rgb"]))
     imgs["color"].pixels.foreach_set(c.ravel().astype(np.float32))
     # loose copies of the maps, for inspection (the GLB carries its own): git-ignored workspace by default
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -137,7 +181,7 @@ def bake_game_mesh(meshes):
     for o in lows:
         o.data.materials.clear(); o.data.materials.append(km)
         if "Col" in o.data.color_attributes: o.data.color_attributes.remove(o.data.color_attributes["Col"])
-        for extra in ("rest", "grain", "texels"):
+        for extra in ("rest", "lengthwise", "grain", "texels"):
             if extra in o.data.attributes: o.data.attributes.remove(o.data.attributes[extra])
     for o in highs: bpy.data.objects.remove(o)
     meshes = lows

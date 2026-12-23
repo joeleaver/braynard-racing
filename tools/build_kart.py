@@ -1,10 +1,12 @@
 """Build a game kart from modelled parts, in the claymation look, with baked textures.
 
 blender -b --factory-startup --python tools/build_kart.py -- <spec.json> [--render <prefix>] [--fast]
+        [--save <file.blend>]
 
 Generated meshes make good shape guides but poor game meshes (baked paint, fused wheels, triangle soup), so
 karts are modelled from parts instead. Units are metres; the kart faces -Y, +X is its left, Z is up, and the
 ground is z = 0. --fast skips the texture bake (for checking shapes and clashes).
+--save writes the built scene to a .blend, to look at from other cameras, and prints the triangles in every part.
 
 Spec (paths relative to the spec file):
   anchors   {name: [x, y, z]}: points that parts share. Write "@name", or ["@name", dx, dy, dz] for a point off it,
@@ -17,6 +19,11 @@ Spec (paths relative to the spec file):
             "metallic": 0-1 overrides how much of a mirror a metal is (0.85, or 1 when polished). A mirror takes its
             brightness from what is around it and goes black under a dull sky; painted, zinc or worn metal wants 0.3-0.5
             "spangle": 0-1 draws the soft frost-flower crystals of galvanised steel, pale and close in tone
+            "brushed": 0-1 swaps the clay mottle for polished metal's fine streaks, which follow the shape: round a turned
+            part, along a tube with "sides" or a strap
+            "sky": 0-1 bakes in a soft tone from where a surface faces: bright toward the sky, dark and warm toward the
+            ground, so metal reads as shiny where there is little to reflect. Not for anything that spins or turns over
+            "worn": 0-1 rubs the edges bright and bare
             "rust": 0-1 lets rust eat into the surface in ragged, crusty, dull patches (for tin and steel)
             "dirt": 0-1 adds patches of dried mud and dust (mud: [r, g, b] sets their colour for the whole kart;
             "dirt_rgb" on a colour sets it for that colour alone, e.g. scraps of red label on a tin)
@@ -28,18 +35,25 @@ Spec (paths relative to the spec file):
             "steer": false keeps a front wheel from steering, for a wheel held fixed in a fork (a wheelbarrow);
             "steer_limit" (default 25) is how far a front wheel steers; "tilt" (degrees) lets a wheel lean into
             turns about the kart's forward axis. Every moving part is checked at the ends of its travel.
-            "tread": "ribbed" (two grooves) or "tractor" (chevron bars wrapped over the shoulders: lugs, lug_height,
-            lug_width, lug_sweep) gives a crisp wheel at shipping detail, its hub dished and bossed on both sides,
-            so an axle can end in the boss (hub_size: the hub's share of the tyre's radius, default 0.54).
+            "tread": "smooth" (a fat slick), "ribbed" (two grooves) or "tractor" (chevron bars wrapped over the
+            shoulders: lugs, lug_height, lug_width, lug_sweep) gives a crisp wheel at shipping detail, its hub dished
+            and bossed on both sides, so an axle can end in the boss (hub_size: the hub's share of the tyre's radius,
+            default 0.54). With "cap": a colour, such a hub has a flat rolled lip, a step down to a recessed ring and a
+            raised middle on the outside, with a low domed cap in that colour. "segments" round it: default 44.
+            "stub" and "style" (below) are for the plain wheels only, and refused here
             "outset": metres its middle sits outward of pos, to widen a wheel away from the body
     tube    points [[x, y, z], ...], radius; "smooth": true bends through the points instead of jointing at them,
             "bend": radius rounds each corner to that radius, like a bent pipe; "ends": "flat" leaves off the
             rounded ends where both are buried in other parts; "lumps": 0 (also on turned) keeps it a true circle
+            "sides": n models it at shipping detail instead: n sides round it, every section a true circle, each bend
+            (or each point, if "smooth") in "steps" pieces (default 6; 0 leaves the corners sharp). With "closed" and "bend"
+            that makes one bent loop, like a chassis. It takes "smooth" or "bend", not both
+            "open_end": true leaves the last end for a pipe_end to finish; with "sides" there is no cap there at all
     seat    stations [[y, z, half-width, thickness], ...] from the cushion's front edge to the top of the back,
             measured from centre, dish, corner and top_corner ([across, along]: its corners at the front and the top);
             a fifth number in a station curves the sides toward the sitter by that much: one smooth swept bucket seat
-    steering  centre, tilt, radius, thickness, spokes [degrees, ...], spoke_width, boss: a whole steering wheel;
-            its pivot and axis are its own centre and facing unless given
+    steering  centre, tilt, radius, thickness, spokes [degrees, ...], spoke_width, boss, segments: a whole steering
+            wheel; its pivot and axis are its own centre and facing unless given
     box     centre, size [x, y, z], bevel (rounding in metres), tilt [rx, ry, rz] degrees (optional)
             "crisp": true keeps its edges exact at a low triangle count; "loops" cuts it across so it can bow a
             little; "vary" is its tint spread
@@ -61,6 +75,14 @@ Spec (paths relative to the spec file):
             "leaf" | "blade" (grass) | "petal"; bloom  centre, axis, rings [{count, inner, length, width, rise,
             droop, lift}, ...]: a flower head. Both are crisp, thin and closed; give them "keep": true
     turned  centre, axis, profile [[t, r], ...] (t along the axis): a lathe-turned shape such as a churn or bell
+            "segments" round it (default 40). "crisp": true ships it as drawn, unsmoothed, its flat faces flat.
+            "cut": {band, depth, colour, holes [{angle, at (0-1 across the band), radius, length, steps}, ...]} sinks round
+            holes, or slots if length is given, into the strip between profile points band and band + 1 (crisp too), into
+            the part whichever way the profile runs, a bore's wall included: the vents of a flywheel cover, a muffler's outlets
+    strap   points, side [x, y, z] (the way its width runs), width, thickness, bevel, bend, steps: a flat bar bent along points
+    fins    centre, tilt, stacks [[z of the lowest fin, count, pitch, half-width x, half-width y], ...] from the bottom up,
+            inset (how deep the gaps go), tip (the share of the pitch a fin fills), corner, corner_steps (0: square
+            corners): a finned engine block in one skin
     coil    centre, axis, radius, turns, pitch, wire, messy (0-1): wire wound round something
     plate   points [[x, y], ...] (a convex outline in its own plane), thickness, centre, tilt (its face is local
             +Z), corner (rounding); layers [{points, colour, raise}], marks [{points | ball, radius, colour}] and
@@ -80,6 +102,11 @@ Spec (paths relative to the spec file):
   from the side it was placed on; tubes, balls and the like have no face, so they need it) and
   "drape_centre" (default its centre): heights are then measured from that surface, so a number follows the
   cowl's curve. "flatten" scales the heights (0.25 makes a tube a low ridge).
+  "land": id slides a part back along its own facing from its centre until it stands on that part, "sink" metres deep:
+  a collar centred on the steering wheel's anchor stays in line with the column and on the surface behind it,
+  wherever the wheel goes. The facing is the one "drape" uses (a part with no front goes to the nearer side);
+  "land_axis" gives another, and tubes, balls and the like need it. With "drape" too, which must name the same part,
+  it lands first and is then bent to the surface there: heights are measured from where it landed, and "sink" still counts (scaled by "flatten" too).
   "keep": true ships a part exactly as modelled, outside the decimation, for round outlines and thin fins.
   Any non-wheel part may carry "name" and "pivot" [x, y, z]: parts sharing a name become one moving object with
   its origin at the pivot (e.g. "steering_wheel", which the game turns with the steering). "axis" [x, y, z] says
@@ -101,6 +128,9 @@ Spec (paths relative to the spec file):
             of the body's detail (default 1; 2 gives it twice the pixels per metre of a plain part)
   bake_samples  samples for the colour and normal maps (default 4; 16 keeps fine lines smooth)
   crease    {"strength": 0-1 (default 0.55), "reach": metres, "apart": true}: how the shading in creases is baked.
+            "soften": n blurs the baked shading n times by about a texel, against stair steps where parts pass through
+            each other (default 0). "patina": {"rgb", "reach", "gain", "spread", "strength"} tarnishes metal: rgb multiplies
+            its colour in the joins (within reach metres, times gain) and more faintly in all the creases (spread)
             apart shades each moving part by itself, so no wheel carries a neighbour's shadow round as it spins
   budget    triangle budgets for the shipped mesh {"body", "wheel_F", "wheel_R", "other"}: the modelled parts are
             decimated to these and their full detail is baked into the colour and normal maps
@@ -109,11 +139,12 @@ Spec (paths relative to the spec file):
 
 The code, beside this file:
   kart_spec       command line, spec and anchors, the empty scene
-  kart_materials  the procedural materials that get baked (kart_grain: the carved wood)
+  kart_materials  the procedural materials that get baked (kart_grain: carved wood, polished metal)
   kart_mesh       building blocks: lathes, rounded boxes, finishing, tint, join and fuse
   kart_parts      most part types; kart_shells: plate, hull, tub; kart_wheels: wheel
                   (kart_shapes and kart_plants: the crisp geometry, leaves and blooms)
-  kart_surface    drape, keep, decimation and UV overlaps
+  kart_sweeps     tubes with "sides", straps and fins; kart_cutouts: holes sunk into turned parts
+  kart_surface    drape, land, keep, decimation and UV overlaps
   kart_checks     CLASH, FLOATING and limits
   kart_bake       the game mesh and its textures
   kart_preview    the --render views
@@ -132,7 +163,8 @@ from kart_bake import bake_game_mesh
 from kart_checks import bvh, clash_check, connectivity, limits_check
 from kart_mesh import fuse, join
 from kart_parts import (part_ball, part_box, part_can, part_coil, part_disc, part_pipe_end, part_plant,
-                        part_planks, part_seat, part_slab, part_steering, part_torus, part_tube, part_turned)
+                        part_planks, part_fins, part_seat, part_slab, part_steering, part_strap, part_torus, part_tube,
+                        part_turned)
 from kart_preview import render_views
 from kart_shells import part_hull, part_plate, part_tub
 from kart_wheels import part_wheel
@@ -143,7 +175,8 @@ BUILD = {"box": part_box, "planks": part_planks, "tube": part_tube, "torus": par
          "ball": part_ball, "wheel": part_wheel, "tub": part_tub, "pipe_end": part_pipe_end,
          "can": part_can, "coil": part_coil, "plate": part_plate,
          "turned": part_turned, "hull": part_hull, "slab": part_slab,
-         "seat": part_seat, "steering": part_steering, "leaf": part_plant, "bloom": part_plant}
+         "seat": part_seat, "steering": part_steering, "leaf": part_plant, "bloom": part_plant,
+         "strap": part_strap, "fins": part_fins}
 made_parts = []  # (spec part, [objects])
 for i, p in enumerate(spec["parts"]):
     made = BUILD[p["type"]](p, i)
@@ -166,13 +199,35 @@ for p, objs in groups:
     if p.get("keep"): kart_surface.mark_keep(objs)
 
 
+def surface(key, p, name):
+    """What part p lies on: the parts with the id its "land" or "drape" gives."""
+    found = [o for q, os_ in groups if q.get("id") == p[key] for o in os_]
+    if not found: raise ValueError(f'{name}: {key} names "{p[key]}", but no part has that id')
+    return bvh(found)
+
+
 bpy.context.view_layer.update()
 for p, objs in groups:
-    if p.get("drape"):
-        under = bvh([o for q, os_ in groups if q.get("id") == p["drape"] for o in os_])
-        name = p.get("id", p["type"])
-        kart_surface.drape(objs, under, p.get("drape_centre", p.get("centre")) or kart_surface.middle(objs),
-                           p.get("drape_axis") or kart_surface.outward(p, objs, under, name), p.get("flatten", 1.0), name)
+    if not (p.get("land") or p.get("drape")): continue
+    name = p.get("id", p["type"]); at = Vector(p.get("centre") or kart_surface.middle(objs))
+    face, slid = p.get("drape_axis"), Vector()
+    if p.get("land"):
+        if p.get("drape", p["land"]) != p["land"]:
+            raise ValueError(f'{name}: it lands on "{p["land"]}" but is draped on "{p["drape"]}"; both must be the same part')
+        way = p.get("land_axis") or face
+        n, slid = kart_surface.land(objs, surface("land", p, name), at, [way] if way else kart_surface.ways(p, name),
+                                    p.get("sink", 0.0), name)
+        face = face or n
+    if p.get("drape"):  # after landing, heights are measured from where it landed
+        under = surface("drape", p, name)
+        kart_surface.drape(objs, under, Vector(p.get("drape_centre") or at) + slid,
+                           face or kart_surface.outward(p, objs, under, name), p.get("flatten", 1.0), name)
+
+if "--save" in sys.argv:
+    weight = {}
+    for p, objs in groups:
+        label = p.get("id", p["type"]); weight[label] = weight.get(label, 0) + sum(map(kart_surface.triangles, objs))
+    print("TRIANGLES " + ", ".join(f"{k} {n}" for k, n in sorted(weight.items(), key=lambda kv: -kv[1])))
 
 # ---------------------------------------------------------------- clash check
 trees = clash_check(groups)
@@ -232,6 +287,9 @@ if spec.get("out") and not fast:
     for o in meshes + [root]: o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", use_selection=True, export_yup=True, export_extras=True)
     print("WROTE", out)
+
+if "--save" in sys.argv:
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(sys.argv[sys.argv.index("--save") + 1]))
 
 if render:
     render_views(render)

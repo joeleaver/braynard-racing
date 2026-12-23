@@ -6,9 +6,11 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
+import kart_cutouts
 import kart_plants
 import kart_shapes
-from kart_mesh import (axis_matrix, crisp, cylinder, finish, lathe, new_obj, rounded_box, set_rest, tiltM)
+import kart_sweeps
+from kart_mesh import (axis_matrix, crisp, cylinder, finish, lathe, new_obj, rounded_box, set_rest, shift_rest, tiltM)
 from kart_spec import LUMPS, colour, scene, spec
 
 
@@ -45,7 +47,7 @@ def part_plant(p, i):
 
 def part_steering(p, i):
     o = new_obj(f"steering{i}", kart_shapes.steering_wheel(p["radius"], p["thickness"], p.get("spokes", (45, 135, 225, 315)),
-                                                           p.get("spoke_width", 0.02), p.get("boss", 0.045)))
+                                                           p.get("spoke_width", 0.02), p.get("boss", 0.045), p.get("segments", 60)))
     M = tiltM(p); o.data.transform(M); set_rest(o, Matrix())
     p.setdefault("pivot", p["centre"]); p.setdefault("axis", list(M.to_3x3() @ Vector((0, 0, 1))))
     return finish(o, p["colour"], 0, lumps=0)
@@ -73,7 +75,43 @@ def part_planks(p, i):
     return out
 
 
+def swept_tube(p, i):
+    """A tube modelled at shipping detail: "sides" round it, "steps" to a bend."""
+    closed, steps, caps = p.get("closed", False), p.get("steps", 6), [p.get("ends", "round")] * 2
+    if p.get("open_end"):  # a pipe_end part finishes the last end instead
+        if closed: raise ValueError(f'{p.get("id", "tube")}: a closed loop has no end to leave open; drop closed or open_end')
+        caps[1] = "open"
+    pts = p["points"]
+    if p.get("smooth"):
+        if p.get("bend"): raise ValueError(f'{p.get("id", "tube")}: give smooth or bend, not both: each says how it turns')
+        pts = kart_sweeps.smooth(pts, closed, steps)
+    elif closed:  # round the corner the loop starts at as well: begin it halfway along its first side
+        a, b = Vector(p["points"][0]), Vector(p["points"][1]); start = list((a + b) / 2)
+        pts = kart_shapes.fillet([start, *p["points"][1:], p["points"][0], start], p.get("bend", 0.05), steps)
+    elif p.get("bend"):
+        pts = kart_shapes.fillet(pts, p["bend"], steps)
+    o = new_obj(f"tube{i}", kart_sweeps.tube(pts, p["radius"], p["sides"], closed, caps))
+    shift_rest(o)
+    o.data.attributes.new("lengthwise", "FLOAT", "POINT").data.foreach_set("value", [1.0] * len(o.data.vertices))
+    return finish(o, p["colour"], 0, lumps=p.get("lumps", 0))
+
+
+def part_strap(p, i):
+    pts = kart_shapes.fillet(p["points"], p["bend"], p.get("steps", 5)) if p.get("bend") else p["points"]
+    o = new_obj(f"strap{i}", kart_sweeps.strap(pts, p["side"], p["width"], p["thickness"], p.get("bevel")))
+    shift_rest(o)
+    return crisp(o, p["colour"])
+
+
+def part_fins(p, i):
+    o = new_obj(f"fins{i}", kart_sweeps.fins(p["stacks"], p.get("inset", 0.012), p.get("tip", 0.45), p.get("corner", 0.02),
+                                             p.get("corner_steps", 4)))
+    o.data.transform(tiltM(p)); set_rest(o, Matrix())
+    return crisp(o, p["colour"])
+
+
 def part_tube(p, i):
+    if p.get("sides"): return swept_tube(p, i)
     cu = bpy.data.curves.new(f"tube{i}", "CURVE"); cu.dimensions = "3D"
     cu.bevel_depth = p["radius"]; cu.bevel_resolution = 4; cu.use_fill_caps = True
     pts = kart_shapes.fillet(p["points"], p["bend"]) if p.get("bend") else p["points"]; closed = p.get("closed", False); smooth = p.get("smooth", False) or closed
@@ -174,9 +212,35 @@ def part_can(p, i):
 def part_turned(p, i):
     """A shape turned on a lathe: profile [[t, r], ...] runs along axis from centre (t = 0) outward; start and end
     the profile on the axis (r = 0) to close it. For churns, bells, knobs."""
-    o = lathe(f"turned{i}", [tuple(q) for q in p["profile"]], p.get("segments", 40))
-    o.data.transform(axis_matrix(p["centre"], p.get("axis", [0, 0, 1])))
+    M = axis_matrix(p["centre"], p.get("axis", [0, 0, 1])); rows = [tuple(q) for q in p["profile"]]; segs = p.get("segments", 40)
+    if p.get("cut"): return cut_turned(p, i, rows, segs, M)
+    o = lathe(f"turned{i}", rows, segs)
+    o.data.transform(M)
+    if p.get("crisp"): return crisp(o, p["colour"])
     return finish(o, p["colour"], p.get("subdiv", 1), lumps=p.get("lumps", LUMPS * 0.5))
+
+
+def cut_turned(p, i, rows, segs, M):
+    """A crisp turned part with holes or slots sunk into one band of its profile."""
+    cut = p["cut"]; k = cut["band"]
+    if not 0 <= k < len(rows) - 1: raise ValueError(f'{p.get("id", "turned")}: its profile has bands 0 to {len(rows) - 2}, not {k}')
+    whole = lathe(f"turned{i}", rows, segs)
+    bm = bmesh.new(); bm.from_mesh(whole.data)
+    # take the plain band out of the lathe: its faces have a corner on both of the profile's points
+    near = lambda v, q: abs(v.co.x - q[0]) < 1e-5 and abs(v.co.yz.length - q[1]) < 1e-5
+    band = [f for f in bm.faces if all(near(v, rows[k]) or near(v, rows[k + 1]) for v in f.verts) and
+            any(near(v, rows[k]) for v in f.verts) and any(near(v, rows[k + 1]) for v in f.verts)]
+    bmesh.ops.delete(bm, geom=band, context="FACES_ONLY")
+    skin, pits = kart_cutouts.cut_band(rows, k, segs, cut["holes"], cut["depth"])
+    tmp = bpy.data.meshes.new("band"); skin.to_mesh(tmp); skin.free(); bm.from_mesh(tmp)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-6)
+    for e in [e for e in bm.edges if not e.link_faces]: bm.edges.remove(e)  # the plain band's, where a hole crosses them
+    bpy.data.objects.remove(whole)
+    o, holes = new_obj(f"turned{i}", bm), new_obj(f"holes{i}", pits)
+    out = []
+    for ob, col in ((o, p["colour"]), (holes, cut["colour"])):
+        set_rest(ob, Matrix()); ob.data.transform(M); out.append(crisp(ob, col))
+    return out
 
 
 def part_coil(p, i):

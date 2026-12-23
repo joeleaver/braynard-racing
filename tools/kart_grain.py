@@ -1,4 +1,5 @@
-"""Hand-carved wood grain for build_kart.py: a few long, soft, gently wandering cut lines on each board."""
+"""The finer surfaces for build_kart.py's materials: hand-carved wood (a few long, soft, gently wandering cut lines on each
+board) and polished metal."""
 import bpy
 
 
@@ -57,3 +58,73 @@ def carved(nt, colour, spacing=0.045, groove=0.7):
     link(colour, mix.inputs[6])
     link(shade.outputs[0], mix.inputs[7])
     return mix.outputs[2], face
+
+
+# The tone "sky" gives a surface by how far up it faces (-1 straight down, 1 straight up).
+SKY = [(-1.0, (0.26, 0.205, 0.17)), (-0.5, (0.38, 0.32, 0.285)), (-0.1, (0.6, 0.555, 0.53)), (0.3, (0.86, 0.845, 0.845)),
+       (0.65, (1.0, 1.0, 1.0)), (1.0, (0.86, 0.86, 0.88))]
+
+
+def polished(nt, colour, shader, brushed, sky, worn):
+    """Polished metal: one even colour with fine streaks that follow the shape (brushed), a soft tone from where the
+    surface faces (sky), and edges rubbed bright (worn), each 0-1. There is nothing broad and cloudy in it, which would
+    read as marble. Returns (colour socket, height socket); makes the shader's roughness follow the streaks."""
+    link = nt.links.new
+
+    def math_(op, a, b, c=0.0):
+        n = nt.nodes.new("ShaderNodeMath"); n.operation = op
+        for k, v in enumerate((a, b, c)):
+            if isinstance(v, bpy.types.NodeSocket): link(v, n.inputs[k])
+            else: n.inputs[k].default_value = v
+        return n.outputs[0]
+
+    def attribute(name, out):
+        n = nt.nodes.new("ShaderNodeAttribute"); n.attribute_name = name
+        return n.outputs[out]
+
+    def times(a, b):
+        n = nt.nodes.new("ShaderNodeMix"); n.data_type = "RGBA"; n.blend_type = "MULTIPLY"
+        n.inputs["Factor"].default_value = 1; link(a, n.inputs[6]); link(b, n.inputs[7])
+        return n.outputs[2]
+
+    rest, lengthwise = attribute("rest", "Vector"), attribute("lengthwise", "Fac")
+
+    def streaks(fine, slow):
+        """Noise drawn out into lines: round a turned part (tight along x), or along a tube (tight across it)."""
+        scale = nt.nodes.new("ShaderNodeMix"); scale.data_type = "VECTOR"; link(lengthwise, scale.inputs["Factor"])
+        scale.inputs[4].default_value = (fine, slow, slow); scale.inputs[5].default_value = (slow, fine, fine)
+        at = nt.nodes.new("ShaderNodeVectorMath"); at.operation = "MULTIPLY"
+        link(rest, at.inputs[0]); link(scale.outputs[1], at.inputs[1])
+        n = nt.nodes.new("ShaderNodeTexNoise"); n.inputs["Scale"].default_value = 1; n.inputs["Detail"].default_value = 1
+        link(at.outputs[0], n.inputs["Vector"])
+        return n.outputs["Fac"]
+
+    line = math_("MULTIPLY_ADD", streaks(420, 14), 0.6, math_("MULTIPLY", streaks(150, 7), 0.4))  # 0-1, middle 0.5
+    level = math_("MULTIPLY_ADD", math_("SUBTRACT", line, 0.5), 0.9 * brushed, 0.98)
+    grey = nt.nodes.new("ShaderNodeCombineColor")
+    for k in range(3): link(level, grey.inputs[k])
+    colour = times(colour, grey.outputs[0])
+    if sky:
+        facing = nt.nodes.new("ShaderNodeSeparateXYZ")
+        link(nt.nodes.new("ShaderNodeNewGeometry").outputs["Normal"], facing.inputs[0])
+        tone = nt.nodes.new("ShaderNodeValToRGB"); stops = tone.color_ramp.elements
+        tone.color_ramp.interpolation = "EASE"
+        for k, (z, rgb) in enumerate(SKY):  # a ramp starts with a stop at each end
+            stop = stops[0] if k == 0 else stops[-1] if k == len(SKY) - 1 else stops.new((z + 1) / 2)
+            stop.color = (*(1 - sky * (1 - c) for c in rgb), 1)
+        link(math_("MULTIPLY_ADD", facing.outputs["Z"], 0.5, 0.5), tone.inputs[0])
+        colour = times(colour, tone.outputs[0])
+    rough = math_("MULTIPLY_ADD", line, -0.25 * brushed, shader.inputs["Roughness"].default_value + 0.125 * brushed)
+    if worn:  # an edge is where the surface, rounded off by a few millimetres, would face another way
+        soft = nt.nodes.new("ShaderNodeBevel"); soft.samples = 8; soft.inputs["Radius"].default_value = 0.004
+        turn = nt.nodes.new("ShaderNodeVectorMath"); turn.operation = "DOT_PRODUCT"
+        link(soft.outputs[0], turn.inputs[0]); link(nt.nodes.new("ShaderNodeNewGeometry").outputs["Normal"], turn.inputs[1])
+        edge = nt.nodes.new("ShaderNodeMapRange"); edge.interpolation_type = "SMOOTHSTEP"
+        for name, v in (("From Min", 0.99), ("From Max", 0.9), ("To Min", 0.0), ("To Max", worn)):
+            edge.inputs[name].default_value = v
+        link(turn.outputs["Value"], edge.inputs["Value"])
+        bare = nt.nodes.new("ShaderNodeMix"); bare.data_type = "RGBA"; link(edge.outputs[0], bare.inputs["Factor"])
+        link(colour, bare.inputs[6]); bare.inputs[7].default_value = (0.9, 0.9, 0.9, 1); colour = bare.outputs[2]
+        rough = math_("MULTIPLY_ADD", edge.outputs[0], -0.08, rough)
+    link(rough, shader.inputs["Roughness"])
+    return colour, line

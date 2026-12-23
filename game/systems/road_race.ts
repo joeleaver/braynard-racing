@@ -16,7 +16,7 @@ import { drivenKart } from "./players";
 import { START_AREA } from "./pull_ups";
 import { lineOfCourse, placeOn } from "./race_line";
 import { regionAt } from "./regions";
-import { courseAt, gridPlace } from "../data/courses";
+import { courseAt, gridPlace, outOfTime } from "../data/courses";
 import { kartOf } from "../data/karts";
 import { keepSpot, recordOn } from "../data/save";
 
@@ -31,7 +31,7 @@ const GIVE_UP = 3;
 const RIVALS = 7;
 
 const fieldsOf = (component, names) => Object.fromEntries(names.map((n) => [n, component.property(n)]));
-const r = fieldsOf(pw.component("road_race"), ["course", "stage", "clock", "finishedFor", "wait", "limit", "longest", "resultsFor", "firstFinish"]);
+const r = fieldsOf(pw.component("road_race"), ["course", "stage", "clock", "finishedFor", "wait", "limit", "longest", "resultsFor", "shared", "firstFinish"]);
 const links = [...Array(RIVALS).keys()].map((i) => pw.object("road_race", `rival${i + 1}`));
 const S = pw.component("seat");
 const s = fieldsOf(S, ["raceCourse", "racePrize", "raceMedal", "raceBest", "raceNew", "raceBlocked", "phase", "racerShown", "placeOpen", "placeKind", "placeDone", "placeCourse", "menuOpen"]);
@@ -184,16 +184,21 @@ pw.registerSystem("road race", { includeComponents: ["road_race"], events: ["rac
       const all = finished === playing.length;
       const since = all ? o.get(r.finishedFor) + objects.dt : 0;
       o.set(r.finishedFor, since);
-      // A player who never finishes doesn't hold it up for ever: one race is on at a time, for the whole county.
-      const over = (first > 0 && clock - first > o.get(r.limit)) || clock > o.get(r.longest);
+      const over = outOfTime(clock, first, { limit: o.get(r.limit), longest: o.get(r.longest) });
       if ((since > 1.5 && !rivals.includes(false)) || since > o.get(r.wait) || over) {
         o.set(r.stage, RESULT);
         o.set(r.clock, 0);
+        o.set(r.shared, 0);
         for (const [n] of playing) order(n, { results: true });
       }
-    } else if (stage === RESULT && players.size > playing.length && clock > o.get(r.resultsFor)) {
-      end(o);
-      busy = false;
+    } else if (stage === RESULT) {
+      // Alone in the county they stay up as long as you like: the time runs from when somebody else is there.
+      const shared = players.size > playing.length ? o.get(r.shared) + objects.dt : 0;
+      o.set(r.shared, shared);
+      if (shared > o.get(r.resultsFor)) {
+        end(o);
+        busy = false;
+      }
     }
   }
 });

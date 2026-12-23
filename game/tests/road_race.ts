@@ -32,6 +32,13 @@ function roam(game, place) {
   goTo(game, place);
 }
 const pullIn = (game) => roam(game, "The Milk Run start");
+/** A second player arrives in the county. */
+function join(game) {
+  game.hold(2, "drive", "stick", [0, 0]);
+  game.run(5);
+  game.say(2, "menu", { what: "continue" });
+  game.run(60);
+}
 
 test("a race starts only from its start area, once stopped there", (game) => {
   roam(game, "Home Farm junction");
@@ -261,12 +268,11 @@ test("the race ends for a player who never finishes, with nothing won", (game) =
   expect([race(game, "stage"), rivals(game), pieces(game)]).toEqual([0, 0, 0]);
 });
 
+// `hearing` counts the seats told they hear it (raceHeard), not how loud it plays: only a screen can read a
+// player's volumes (its `volume`), and a test has no screen. A wrong bus name is said in the Console.
 test("with somebody else in the county, only the racer hears the race song, and the other is told why they can't start", (game) => {
   pullIn(game);
-  game.hold(2, "drive", "stick", [0, 0]);
-  game.run(5);
-  game.say(2, "menu", { what: "continue" });
-  game.run(60);
+  join(game);
   expect([race(game, "hearing"), race(game, "waiting")]).toEqual([0, 0]);
   say(game, "start");
   expect([race(game, "stage"), race(game, "hearing")]).toEqual([2, 1]);
@@ -285,4 +291,69 @@ test("with somebody else in the county, only the racer hears the race song, and 
   game.say(2, "race", { what: "start" });
   game.run(12);
   expect([race(game, "stage"), rivals(game), race(game, "hearing")]).toEqual([2, 7, 1]);
+});
+
+test("results read alone stay up, and for a minute more once somebody else is in the county", (game) => {
+  pullIn(game);
+  // The ten minutes a race may last at the very most (data/courses.ts, outOfTime) are the card's.
+  expect([race(game, "longest"), race(game, "limit")]).toEqual([600, 120]);
+  say(game, "start");
+  expect(driveToFinish(game)).toBe(true);
+  for (let i = 0; i < 40 && race(game, "stage") !== 3; i++) game.run(30);
+  game.run(70 * 60);
+  expect([race(game, "stage"), race(game, "shared")]).toEqual([3, 0]);
+  expect(race(game, "clock")).toBeGreaterThan(race(game, "resultsFor"));
+  join(game);
+  game.run(50 * 60);
+  expect(race(game, "stage")).toBe(3);
+  game.run(12 * 60);
+  expect([race(game, "stage"), rivals(game), pieces(game), race(game, "hearing")]).toEqual([0, 0, 0, 0]);
+});
+
+test("a closed road's bales wait for a kart parked in its mouth", (game) => {
+  pullIn(game);
+  join(game);
+  say(game, "start");
+  const all = pieces(game);
+  say(game, "leave");
+  expect([all > 3, pieces(game)]).toEqual([true, 0]);
+  // The second player as another racer, so their kart can be told from the first's until the rivals come out.
+  game.say(2, "dev", { what: "unlock" });
+  game.run(2);
+  game.say(2, "menu", { what: "racer", n: 5 });
+  game.run(30);
+  game.say(2, "dev", { what: "goto", place: "Home Farm junction" });
+  game.run(90);
+  // Into the mouth of the road off the junction that the course closes.
+  const [x, z] = [137.7, -73.5];
+  let gap = 99;
+  for (let t = 0; t < 1200 && gap > 1.2; t += 3) {
+    const me = game.object(KARTS[4]);
+    const [px, , pz] = me.position;
+    const [qx, qy, qz, qw] = me.rotation;
+    gap = Math.hypot(x - px, z - pz);
+    const turn = Math.atan2(x - px, -(z - pz)) - Math.atan2(-2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy));
+    const wrong = Math.atan2(Math.sin(turn), Math.cos(turn));
+    const speed = me.get("kart", "speed");
+    game.hold(2, "drive", "stick", [Math.max(-1, Math.min(1, wrong * 2.5)), speed < Math.min(5, gap) ? 0.6 : speed > Math.min(6, gap + 1) ? -1 : 0]);
+    game.run(3);
+  }
+  expect(gap).toBeLessThan(1.3);
+  for (let i = 0; i < 60 && Math.abs(game.object(KARTS[4]).get("kart", "speed")) > 0.3; i++) {
+    game.hold(2, "drive", "stick", [0, game.object(KARTS[4]).get("kart", "speed") > 0 ? -1 : 0]);
+    game.run(2);
+  }
+  game.hold(2, "drive", "stick", [0, 0]);
+  game.run(60);
+  goTo(game, "Home Farm junction");
+  goTo(game, "The Milk Run start");
+  say(game, "start");
+  game.run(60);
+  const without = pieces(game);
+  expect(without).toBeLessThan(all);
+  expect(without).toBeGreaterThan(all - 4);
+  // They can drive off, and it goes up behind them.
+  game.hold(2, "drive", "stick", [0, 1]);
+  game.run(240);
+  expect(pieces(game)).toBe(all);
 });

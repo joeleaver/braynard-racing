@@ -11,8 +11,8 @@ pw.defineComponent("road_race", {
   limit: pw.float(120, { unit: "s", doc: "Once anyone has finished, a rival or a player, how long the rest get before the race ends without them." }),
   longest: pw.float(600, { unit: "s", doc: "The longest a race may last, whoever has finished." }),
   resultsFor: pw.float(60, { unit: "s", doc: "How long the results may stay up while somebody else in the county could want a race." }),
+  shared: pw.float(0, { unit: "s", doc: "Seconds the results have been up with somebody else in the county, 0 while there is nobody." }),
   firstFinish: pw.float(0, { unit: "s", doc: "The race's clock when the first racer finished, 0 until then." }),
-  dressed: pw.int(0, { doc: "The course whose closed roads, arrow boards and finish arch are up, 0 for none." }),
   // Counted afresh from the world every tick (systems/race_finish.ts), to see that a race leaves nothing behind.
   karts: pw.int(0, { group: "Tally", doc: "Karts in the world that no player drives." }),
   pieces: pw.int(0, { group: "Tally", doc: "Closed roads, arrow boards and arches standing for a race." }),

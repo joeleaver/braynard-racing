@@ -82,3 +82,9 @@ export function gridPlace(course, slot) {
   const right = (slot - 1) % 2;
   return { d: course.start - FIRST - row * ROW - right * (ROW / 2), side: right ? ASIDE : -ASIDE };
 }
+
+/**
+ * Whether a race ends for whoever is still out: `clock` seconds in, the first racer home at `first` (0 for
+ * nobody yet). One race is on at a time, so a player who never finishes can't hold it up for ever.
+ */
+export const outOfTime = (clock, first, { limit, longest }) => (first > 0 && clock - first > limit) || clock > longest;

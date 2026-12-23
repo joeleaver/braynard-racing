@@ -25,6 +25,31 @@ const to = (a, b) => { const n = flat(a, b) || 1; return [(b[0] - a[0]) / n, (b[
 /** The turn about the world's up that points a piece's front (its -Z) along [x, z]. */
 export const facing = ([x, z]) => Math.atan2(-x, -z);
 
+/** What is solid at a piece's foot: boxes { x (how far to its side), half: [across, along] }, in metres. */
+const FEET = {
+  closed: [{ x: 0, half: [1.3, 0.4] }],
+  left: [{ x: 0, half: [1.9, 0.2] }],
+  right: [{ x: 0, half: [1.9, 0.2] }],
+  finish: [{ x: -8.55, half: [1.1, 1] }, { x: 8.55, half: [1.1, 1] }],
+};
+/** A kart's middle is kept this far from a piece's foot as it goes up: half its length, and room to drive off. */
+const KART = 2;
+
+/**
+ * Whether a piece (one of `dressingOf`'s) can go up with karts standing at `karts` ([x, y, z]). Put up on one, it
+ * lifts it off its wheels, stuck there for the race.
+ */
+export function roomFor({ piece, at, heading }, karts) {
+  const c = Math.cos(heading), n = Math.sin(heading);
+  return !karts.some((p) => {
+    const dx = p[0] - at[0], dz = p[2] - at[2];
+    // A kart on a bridge over it, or a road under it, is not in its way.
+    if (Math.abs(p[1] - at[1]) > 4) return false;
+    const across = dx * c - dz * n, along = dx * n + dz * c;
+    return FEET[piece].some(({ x, half }) => Math.hypot(Math.max(0, Math.abs(across - x) - half[0]), Math.max(0, Math.abs(along) - half[1])) < KART);
+  });
+}
+
 /**
  * The height of the ground at [x, y, z], for a piece to stand on: the first thing under it that isn't a kart
  * parked there. `cast` answers what is under a point, as physics.ray does; `y` where nothing is.

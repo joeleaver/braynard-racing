@@ -2,8 +2,8 @@
 // (systems/course_dressing.ts), and the rules read off a course's data (data/courses.ts).
 import { LANE, buildGraph } from "../systems/road_graph";
 import { courseLine, trackLine, turnOf } from "../systems/course_line";
-import { dressingOf, groundUnder, roadsOff } from "../systems/course_dressing";
-import { COURSES, courseAt, courseNumber, earned, gridPlace, lapsOf, medalFor, problemWith } from "../data/courses";
+import { dressingOf, groundUnder, roadsOff, roomFor } from "../systems/course_dressing";
+import { COURSES, courseAt, courseNumber, earned, gridPlace, lapsOf, medalFor, outOfTime, problemWith } from "../data/courses";
 
 /** A straight road from a to b ([x, y, z]), sampled every 10 m. */
 function road(a, b) {
@@ -170,4 +170,32 @@ test("a piece stands on the road, not on a kart parked there", () => {
   expect(groundUnder([0, 13, 0], cast, isKart)).toBe(10);
   expect(groundUnder([0, 10.5, 0], cast, isKart)).toBe(10);
   expect(groundUnder([0, 9, 0], cast, isKart)).toBe(null);
+});
+
+test("a piece waits for a kart to leave its place", () => {
+  // Closing a road that leads off along z, so its bales reach across x; and turned a quarter, across z.
+  const bales = { piece: "closed", at: [10, 5, 20], heading: 0 };
+  const turned = { ...bales, heading: Math.PI / 2 };
+  expect(roomFor(bales, [])).toBe(true);
+  for (const p of [bales, turned]) expect(roomFor(p, [[10, 5.3, 20]])).toBe(false);
+  // 3 m to the side: still at the bales' end, but clear in front of them.
+  expect([roomFor(bales, [[13, 5, 20]]), roomFor(turned, [[13, 5, 20]])]).toEqual([false, true]);
+  expect([roomFor(bales, [[10, 5, 23]]), roomFor(turned, [[10, 5, 23]])]).toEqual([true, false]);
+  // Any one kart is enough, but not one on the bridge above.
+  expect(roomFor(bales, [[90, 5, 20], [10, 5, 21]])).toBe(false);
+  expect(roomFor(bales, [[10, 12, 20]])).toBe(true);
+  // Only the finish arch's legs are in the way: karts go under it.
+  const arch = { piece: "finish", at: [0, 0, 0], heading: 0 };
+  expect([roomFor(arch, [[0, 0, 0]]), roomFor(arch, [[8, 0, 1]]), roomFor(arch, [[-8, 0, -1]])]).toEqual([true, false, false]);
+});
+
+test("a race ends two minutes after the first racer is home, or after ten whoever is", () => {
+  const card = { limit: 120, longest: 600 };
+  expect(outOfTime(500, 0, card)).toBe(false);
+  expect(outOfTime(600, 0, card)).toBe(false);
+  expect(outOfTime(600.1, 0, card)).toBe(true);
+  expect(outOfTime(200, 80, card)).toBe(false);
+  expect(outOfTime(200.1, 80, card)).toBe(true);
+  // Home late in it: the ten minutes still hold.
+  expect(outOfTime(600.1, 590, card)).toBe(true);
 });

@@ -1,6 +1,6 @@
 // What a road's and a junction's paint needs to know: lines, arrows, stops and who gives way.
 // A helper, not a component file.
-import { add, within } from "./curves";
+import { add, within } from "../../systems/curves";
 import { MARKS, mouthOf, pick } from "./profiles";
 
 // How far before a junction's line the centre line turns to long warning dashes.

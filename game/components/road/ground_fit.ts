@@ -1,6 +1,6 @@
 // Fitting a road's bed, banks and clears to the ground under it, read from its Height Map.
 // A helper, not a component file.
-import { STEPS, add, bezier, fine, len, scaled, sub } from "./curves";
+import { STEPS, add, bezier, fine, len, scaled, sub } from "../../systems/curves";
 import { easeAt, leaning } from "./junction_table";
 import { lean } from "./layers";
 import { CUT_BELOW, CUT_SLOPE, bedReach, bedTop, bothSides } from "./sections";

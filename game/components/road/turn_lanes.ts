@@ -2,7 +2,8 @@
 // A helper, not a component file.
 import { REACH_EVERY, clearances, fitBanks, groundOf, pointFrames, skirtBottom } from "./ground_fit";
 import { easeAt, leaning } from "./junction_table";
-import { LANE_INTERVAL, THIN, alongRoad, joinOn, laneClears, reachTaper, taperSection } from "./lanes";
+import { SHORTEST, apart, joinOn, opening } from "../../systems/curves";
+import { LANE_INTERVAL, THIN, alongRoad, laneClears, reachTaper, taperSection } from "./lanes";
 import { RULE_CODES, STOP_OUT, TURNS, ruleFor } from "./markings";
 import { EASE, EASE_LOFT, GRASS, KERB, MARKS, isNatural, laidProfile, pick, profileName } from "./profiles";
 import { bedReach, bedSection, bedTop, bothSides, naturalSection, roadSection, roadToe, section } from "./sections";
@@ -25,7 +26,7 @@ export function turnLanes(object, road, built) {
     const inn = dir === "in", dm = built.gaps[i][inn ? 0 : 1], others = built.gaps.filter((g, k) => k !== i);
     if (others.some((g) => (inn ? g[0] < dm - 0.01 && g[1] > dm - 0.01 : g[0] < dm + 0.01 && g[1] > dm + 0.01))) continue;
     const far = inn ? Math.max(0, ...others.map((g) => g[1]).filter((d) => d <= dm)) : Math.min(built.m.total, ...others.map((g) => g[0]).filter((d) => d >= dm));
-    if (Math.abs(far - dm) > 0.05) lanes.push({ approach: a, junction: j, dir, dm, far });
+    if (Math.abs(far - dm) >= SHORTEST) lanes.push({ approach: a, junction: j, dir, dm, far });
   }
   // Two lanes that share one stretch, one from each end, have half of it each.
   for (const l of lanes) l.room = Math.abs(l.far - l.dm) / (lanes.some((q) => q !== l && q.dir !== l.dir && Math.abs(q.dm - l.far) < 0.01) ? 2 : 1);
@@ -61,10 +62,9 @@ function layLanes(object, road, built, { approach, junction: j, dir, dm, room })
   // The road's curve along the lane, how far each point has opened between the stations' two values, and how the road
   // stands across there (easeAt): level and leaning near a junction, its own or the next one, as the road is.
   const layOut = (thin, full) => {
-    const points = [], open = [], st = stations(thin, full);
+    const points = [], open = [], st = apart(stations(thin, full));
     for (let k = 0; k + 1 < st.length; k++) {
       const [d0, x0] = st[k], [d1, x1] = st[k + 1];
-      if (d1 - d0 < 0.01) continue;
       const run = alongRoad(built, d0, d1, !reach ? 0 : x0 !== x1 ? LANE_INTERVAL : REACH_EVERY);
       joinOn(points, run.points);
       open.push(...run.along.slice(open.length ? 1 : 0).map((d) => x0 + (x1 - x0) * (d - d0) / (d1 - d0)));
@@ -166,7 +166,7 @@ function layLanes(object, road, built, { approach, junction: j, dir, dm, room })
           material_values: {
             role: 5,
             // [u where it is thin, u where it is full, half a lane, 0]: half a lane wider each side from full on.
-            pocket: [r3(hold(dm - dirSign * (len + tap)) - start), r3(hold(dm - dirSign * len) - start), r3(half), 0],
+            pocket: [...opening(apart(stations(0, 1))).map((d) => r3(d - start)), r3(half), 0],
             lane: [0, r3(laneW), dirSign, 2],
             arrows: [r3(uLine - dirSign * 12), r3(uLine - dirSign * 24), 0, 0],
             lane_line: [r3(uLine), code, 0, 0],

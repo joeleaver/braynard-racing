@@ -10,7 +10,7 @@ const RACING = 1;
 /** A small free-roam scene with one seat. */
 const SMALL = "Scratch: Map";
 
-/** Go to a free-roam scene (systems/test_scene.ts); the run starts in the title's. */
+/** Go to a free-roam scene (systems/test_scene.ts); the run starts in Braynard County. */
 function roam(game, scene = SMALL) {
   game.run(2);
   game.say(1, "dev", { what: "scene", place: scene });
@@ -97,7 +97,6 @@ test("deleting the save goes back to the first station, from Settings and from t
 test("a race hears no station, and on the way back the radio has moved on", (game) => {
   roam(game);
   press(game, "stationNext");
-  roam(game, "Main");
   startRace(game, 1);
   expect(game.object("Race").get("race", "phase")).toBe(RACING);
   expect(seat(game, "radioTuned")).toBe(0);

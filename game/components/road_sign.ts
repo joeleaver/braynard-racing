@@ -19,7 +19,7 @@
 // then import the PNG into the library's Signs folder, make a material on sign_face.material.wgsl with
 // its corner and size (flip_v for the shaped boards), and add a row here.
 import { besideRoad, followedFields, nameItHere, roadAsBuilt } from "./road/as_built";
-import { within } from "./road/curves";
+import { within } from "../systems/curves";
 
 // ---- Materials -----------------------------------------------------------------------------------
 const GALV = "01M7GDYVMA45G1HQY2B8SNNX92";        // galvanised posts and board backs

@@ -50,8 +50,12 @@ function headingOf(q) {
   return Math.atan2(fx, -fz);
 }
 
-/** Start a single-player race in racer `n`'s kart (1 to 8) and wait out the countdown. */
+/** Start a single-player race on the old demo's loop, in racer `n`'s kart (1 to 8), and wait out the countdown. */
 export function startRace(game, n) {
+  // The game starts in the county; the loop is in the scene "Main" (systems/test_scene.ts).
+  game.run(2);
+  game.say(1, "dev", { what: "scene", place: "Main" });
+  game.run(10);
   // A seat counts as taken once its player's controls read something.
   game.hold(1, "drive", "stick", [0, 0]);
   game.run(2);

@@ -1,7 +1,7 @@
 // The shapes a junction's pad is made of: its outline, corners, islands and crossings (junction.ts).
 // A helper, not a component file.
 import { arcCurve } from "./corner_curve";
-import { add, len, scaled, split, sub } from "./curves";
+import { add, len, scaled, split, sub } from "../../systems/curves";
 import { fitBanks, pointFrames } from "./ground_fit";
 import { GRASS } from "./profiles";
 import { shoulderOut } from "./sections";

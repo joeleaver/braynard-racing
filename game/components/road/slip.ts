@@ -3,7 +3,8 @@
 import { nameItHere, offMouths, roadAsBuilt } from "./as_built";
 import { REACH_EVERY, groundOf, pointFrames } from "./ground_fit";
 import { easeAt, leaning } from "./junction_table";
-import { THIN, alongRoad, joinOn, laneClears, reachTaper, taperCut, taperSection } from "./lanes";
+import { apart, joinOn, taperPaint } from "../../systems/curves";
+import { THIN, alongRoad, laneClears, reachTaper, taperCut, taperSection } from "./lanes";
 import { SIDES, SLIP_KINDS } from "./markings";
 import { GRASS, KERB, crossfallAt, isNatural, laidProfile, pick, profileOf } from "./profiles";
 import { buildGore, rampOf, rampTilt } from "./ramp_meet";
@@ -54,9 +55,9 @@ export function buildSlip(slip, object) {
   // still reaches its full width at the ramp's mouth.
   const fit = (to - from) / (t + par);
   if (fit < 1) { t *= fit; par *= fit; }
-  const stations = travel > 0
+  const stations = apart(travel > 0
     ? (kind === "off-ramp" ? [[from, THIN], [from + t, width], [to, width]] : [[from, width], [from + par, width], [to, THIN]])
-    : (kind === "off-ramp" ? [[from, width], [to - t, width], [to, THIN]] : [[from, THIN], [to - par, width], [to, width]]);
+    : (kind === "off-ramp" ? [[from, width], [to - t, width], [to, THIN]] : [[from, THIN], [to - par, width], [to, width]]));
   const mirror = side === "left";
   const interval = road.components.road.interval > 0 ? road.components.road.interval : 2;
   // How wide the lane is at `d` metres along the main road, held past either end.
@@ -64,7 +65,7 @@ export function buildSlip(slip, object) {
     if (d <= stations[0][0]) return stations[0][1];
     for (let k = 0; k + 1 < stations.length; k++) {
       const [a, wa] = stations[k], [b, wb] = stations[k + 1];
-      if (d <= b) return b - a > 0.01 ? wa + (wb - wa) * (d - a) / (b - a) : wb;
+      if (d <= b) return wa + (wb - wa) * (d - a) / (b - a);
     }
     return stations[stations.length - 1][1];
   };
@@ -73,7 +74,6 @@ export function buildSlip(slip, object) {
   const points = [], widths = [];
   for (let k = 0; k + 1 < stations.length; k++) {
     const [d0, w0] = stations[k], [d1, w1] = stations[k + 1];
-    if (d1 - d0 < 0.01) continue;
     const run = alongRoad(main, d0, d1, !reach ? 0 : w0 === w1 ? REACH_EVERY : interval);
     joinOn(points, run.points);
     widths.push(...run.along.slice(widths.length ? 1 : 0).map(wAt));
@@ -138,8 +138,7 @@ export function buildSlip(slip, object) {
         // the main road's u (from this taper's start) and across.
         material_values: {
           role: 3, taper_e: [e, mirror ? -1 : 1, 0, 0],
-          taper_w1: [0, stations[0][1], stations[1][0] - from, stations[1][1]].map((x) => Math.round(x * 1000) / 1000),
-          taper_w2: [stations[1][0] - from, stations[1][1], stations[2][0] - from, stations[2][1]].map((x) => Math.round(x * 1000) / 1000),
+          ...taperPaint(stations, from),
         },
       },
     },

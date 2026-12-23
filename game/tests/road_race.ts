@@ -24,7 +24,7 @@ function goTo(game, place) {
 /** Roaming in the county, at one of its places. */
 function roam(game, place) {
   game.run(2);
-  game.say(1, "dev", { what: "scene", place: "Spike: Home Farm" });
+  game.say(1, "dev", { what: "scene", place: "Braynard County" });
   game.run(10);
   // Off the front gate card, into the county.
   game.say(1, "menu", { what: "continue" });

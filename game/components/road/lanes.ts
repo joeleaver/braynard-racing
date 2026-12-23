@@ -1,7 +1,7 @@
 // What the lanes beside a road share, a slip's taper (slip.ts) and a turn lane (turn_lanes.ts): their cross-sections,
 // their clears and the stretch of road they are laid along.
 // A helper, not a component file.
-import { alongOf, finer, piece, scaled } from "./curves";
+import { alongOf, cutsOf, finer, joinOn, piece, scaled } from "../../systems/curves";
 import { clearances, fitBanks, pointFrames, skirtBottom } from "./ground_fit";
 import { DECK_Y, EASE, VERGE_STEP, crossfallAt } from "./profiles";
 import { CUT_BELOW, CUT_H, CUT_SLOPE, bedOut, shoulderOut } from "./sections";
@@ -30,9 +30,7 @@ export const LANE_INTERVAL = 1;
 // `every` metres apart (0: only the curve's own), and LANE_INTERVAL where the road eases across onto a junction. Answers
 // the points and how far along the road each is.
 export function alongRoad(road, d0, d1, every) {
-  const cuts = [d0, d1];
-  for (const [a, b] of road.gaps) for (const d of [a - EASE, a, b, b + EASE]) if (d > d0 + 0.05 && d < d1 - 0.05) cuts.push(d);
-  cuts.sort((a, b) => a - b);
+  const cuts = cutsOf(d0, d1, road.gaps.flatMap(([a, b]) => [a - EASE, a, b, b + EASE]));
   const points = [], along = [];
   for (let k = 0; k + 1 < cuts.length; k++) {
     const [a, b] = [cuts[k], cuts[k + 1]], mid = (a + b) / 2;
@@ -42,11 +40,6 @@ export function alongRoad(road, d0, d1, every) {
     joinOn(points, pts);
   }
   return { points, along };
-}
-// Run `more` on from the end of `points`, where its first point stands.
-export function joinOn(points, more) {
-  if (points.length) points[points.length - 1].handle_out = more[0].handle_out;
-  points.push(...(points.length ? more.slice(1) : more));
 }
 // The taper's cross-section on the right of the path, `w` metres wide beyond the main road's edge `e`:
 // a deck strip from just inside the main road's deck out to e + w, then a verge a step lower and a bank

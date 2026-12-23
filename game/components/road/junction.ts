@@ -1,6 +1,6 @@
 // What a junction builds: its pad, bed, corners, islands, marks and signals (components/road.ts, `junction`).
 // A helper, not a component file.
-import { add, rd, scaled, within } from "./curves";
+import { add, rd, scaled, within } from "../../systems/curves";
 import { CLEAR_INSET, REACH_BURY, REACH_MAX, across, groundOf } from "./ground_fit";
 import { dotXZ, flat, onPlane, outlineOf, roundaboutOutline, runOf, shoulderSweep } from "./junction_shape";
 import { TABLE_CLIMB, heightOn, runInOf, tableOf } from "./junction_table";

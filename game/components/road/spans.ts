@@ -1,5 +1,7 @@
 // How a road is cut into spans between its bridges and junctions.
 // A helper, not a component file.
+import { SHORTEST } from "../../systems/curves";
+
 export const EASE_INTERVAL = 1;
 // How far a natural road's embankment runs on in under a bridge at each end, sinking by its depth + 2 m
 // (1 in 2), so the bank slopes away into the ground with no square end face.
@@ -16,6 +18,8 @@ export const FILL_RUN = 80;
 // Where the spans start and end, in metres along: about `aim` apart, every one a whole number of
 // `repeat` from the start of its stretch. The bridge (rounded out to the repeat) is one span, and the
 // gaps where the road passes through a junction are left empty, so a joint never lands in a junction.
+// A stretch of road too short to be a piece beside the bridge is the bridge's; between two junctions, or at the road's
+// end, it stays one, since nothing else can fill it.
 // Answers the stretches as { d0, d1, kind }, kind "road", "bridge" or "gap".
 export function piecesOf(total, aim, repeat, bridge, gaps) {
   const step = Math.max(repeat, Math.round(aim / repeat) * repeat);
@@ -32,6 +36,12 @@ export function piecesOf(total, aim, repeat, bridge, gaps) {
       prev.d1 = Math.max(prev.d1, s.d1);
     } else merged.push({ d0: s.d0, d1: s.d1, kind: s.kind });
   }
+  merged.forEach((s, i) => {
+    if (s.kind !== "bridge") return;
+    const from = i ? merged[i - 1].d1 : 0, to = i + 1 < merged.length ? merged[i + 1].d0 : total;
+    if (s.d0 - from < SHORTEST) s.d0 = from;
+    if (to - s.d1 < SHORTEST) s.d1 = to;
+  });
   const pieces = [];
   const road = (a, b) => {
     if (b - a < 0.05) return;

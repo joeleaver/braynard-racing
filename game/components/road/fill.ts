@@ -1,6 +1,6 @@
 // The ground laid level between two close roads (components/road.ts, `road_fill`).
 // A helper, not a component file.
-import { nearestAlong, piece } from "./curves";
+import { nearestAlong, stepped } from "../../systems/curves";
 import { REACH_ACROSS, REACH_BURY, across, groundOf } from "./ground_fit";
 import { roadAsBuilt } from "./as_built";
 import { easeAt } from "./junction_table";
@@ -126,12 +126,7 @@ function layFill(A, B, run, reach, gapOf, n, ground) {
     }
     return best;
   };
-  const points = [];
-  for (let a = d0; a < d1 - 0.01; a += FILL_STEP) {
-    const pts = piece(A.m, a, Math.min(d1, a + FILL_STEP));
-    if (points.length) { points[points.length - 1].handle_out = pts[0].handle_out; pts.shift(); }
-    for (const q of pts) points.push(q);
-  }
+  const points = stepped(A.m, d0, d1, FILL_STEP);
   if (points.length < 2) return [];
   const r = (v) => Math.round(v * 1000) / 1000;
   const cutPts = [];

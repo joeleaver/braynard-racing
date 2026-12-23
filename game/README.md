@@ -67,8 +67,9 @@ shortcut across the infield or driving the wrong way doesn't count.
   `dev_hold.ts`, `dev_view.ts`, `world.ts`) goes to any Place marker, flies a free camera, sets the time of day
   (a Daylight card on the sun), the weather (a Weather card beside the Fog card) and the time scale, restarts,
   and edits the save. Every action is the `dev` event, so an agent in Play can say it:
-  `playInput say dev {what: "goto", place: "Bridge over the Ring"}`. The Home Farm spike scene is set up
-  with all of these.
+  `playInput say dev {what: "goto", place: "Bridge over the Ring"}`. The scene "Braynard County"
+  is that open world, and where the game starts; it holds Home Farm's 2 × 2 km so far. "Main" is the old demo,
+  with the first Barnyard Loop, its title and its lobby; tests/driver.ts still races there.
 - `components/`: the cards (a kart's stats, its tyres, the camera), with every number tunable in the Inspector.
 - The kart's wheels are separate models made by `tools/split_kart.py` from `art/karts/hettie/kart.glb`.
   The loop's layout is `tools/barnyard_loop.py`: its road and hay walls are Sweeps with square rings (mitred

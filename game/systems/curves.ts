@@ -1,6 +1,7 @@
 // Working with a curve's own Bezier spans: measuring them, cutting them exactly, and finding where a curve crosses a
-// junction's circle. Shared by the road builders (components/road.ts), the junction table (junction_table.ts) and the
-// signs (components/road_sign.ts). A helper, not a component file, since a helper can't import one.
+// junction's circle. Shared by the road builders (components/road.ts), the junction table (components/road/junction_table.ts)
+// and the signs (components/road_sign.ts). It stands here, registering nothing, so tests can import it: they can't import
+// anything in components/.
 
 // ---- The curve, measured as the engine measures it (32 straight steps per Bezier span) ----------
 export const STEPS = 32;
@@ -11,6 +12,20 @@ const SNAP = 0.001;
 // than this radius (m) where rounding alone made it bend. Far wider than any outline reaches, so a Sweep
 // never folds on a bend that rounding made.
 const BEND_KEEP = 1000;
+// The shortest part (m) `piece` starts or ends with. One of the author's points nearer a cut than this gives way
+// (`joined`), so no Sweep starts or ends on two points nearly at one place.
+export const SHORTEST = 0.25;
+// How far (m) past such a point the road is drawn afresh; beyond that it is the author's own curve. Over so short a
+// way it keeps to the author's line within about a millimetre, where a straight runs into a 20 m bend and into far
+// tighter ones.
+const REDRAWN = 0.3;
+// How far a curve may turn at a point (as a sine) for `joined` to run through it: more is a corner the author made.
+// Drawn afresh over REDRAWN, a turn bends the tighter the bigger it is and the nearer the cut is to the point: at this
+// limit, cut a centimetre from it, to a radius of about 8 m. A road's own points turn far less than this.
+const CORNER = 0.01;
+// Decimals the ends of a piece are written to. Two pieces that meet share that point, and either may start on a short
+// part of its own, so both write it alike and finely enough for any part a centimetre long or more.
+const END_PLACES = 9;
 
 export const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -123,10 +138,47 @@ export function finer(points, every) {
   return out;
 }
 
+// Which way a span heads as it leaves its start: along its handle, or where that has no length, to the next of its
+// points that stands apart (the way it really heads there). Null for a span with no length.
+function heading(c) {
+  for (let i = 1; i < 4; i++) {
+    const v = sub(c[i], c[0]), l = len(v);
+    if (l > 1e-9) return scaled(v, 1 / l);
+  }
+  return null;
+}
+const turned = (c) => [c[3], c[2], c[1], c[0]];
+
+// The short span `c` at a piece's start and the span after it, `next`, without the author's point between them: one new
+// span from the cut to REDRAWN past that point (half way, on a short `next`), then the rest of `next` as it was. It
+// heads as the author's curve does at both its ends, so the piece meets its neighbour square and nothing further along
+// moves. A `next` too short to share is taken in whole. Null where the author turned a corner: that point has to stay.
+function joined(c, next) {
+  const arrives = heading(turned(c)), leaves = heading(next), first = heading(c);
+  if (!arrives || !leaves || len(add(arrives, leaves)) > CORNER) return null;
+  const long = len(sub(next[3], next[0]));
+  let taken = next, rest = null;
+  if (long >= 2 * SHORTEST) {
+    const want = Math.min(REDRAWN, long / 2);
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 30; i++) {
+      const u = (lo + hi) / 2;
+      if (len(sub(bezier(next, u), next[0])) < want) lo = u; else hi = u;
+    }
+    [taken, rest] = split(next, hi);
+  }
+  // Handles a third of the way long, as an even curve's are.
+  const third = (len(sub(c[3], c[0])) + len(sub(taken[3], taken[0]))) / 3;
+  const one = [c[0], add(c[0], scaled(first, third)), add(taken[3], scaled(heading(turned(taken)), third)), taken[3]];
+  return rest ? [one, rest] : [one];
+}
+
 // The curve from `d0` to `d1` metres along, as a curve's points: the author's own Bezier spans, cut
 // exactly (de Casteljau), so every part bends as the author's curve does there. A cut within SNAP of one
-// of the author's points is made at the point, and the ends and handles of a short part keep the
-// decimals it needs (`fine`), so rounding cannot bend it.
+// of the author's points is made at the point; a point of the author's within SHORTEST of an end gives way
+// (`joined`), unless it is a corner, so the piece neither starts nor ends on a sliver, wherever it is cut. Handles, and points
+// inside the piece, keep the decimals a short part needs (`fine`), so rounding cannot bend it, and the ends
+// are written alike by both pieces that meet there (END_PLACES).
 export function piece(m, d0, d1) {
   // Where `d` falls, as [span, along it], moved onto the author's point when it is within SNAP of one
   // (measured straight: beside a short handle the curve creeps, and a cut a few millimetres along it
@@ -141,7 +193,7 @@ export function piece(m, d0, d1) {
   if (i1 + u1 <= i0 + u0) { [i0, u0] = locate(m, d0); [i1, u1] = locate(m, d1); }
   if (u0 >= 1 && i0 < i1) { i0++; u0 = 0; }
   if (u1 <= 0 && i1 > i0) { i1--; u1 = 1; }
-  const parts = [];
+  let parts = [];
   if (i0 === i1) {
     const after = split(m.spans[i0], u0)[1];
     parts.push(split(after, u0 < 1 ? (u1 - u0) / (1 - u0) : 1)[0]);
@@ -149,6 +201,16 @@ export function piece(m, d0, d1) {
     parts.push(split(m.spans[i0], u0)[1]);
     for (let i = i0 + 1; i < i1; i++) parts.push(m.spans[i]);
     parts.push(split(m.spans[i1], u1)[0]);
+  }
+  // The start, then the end, which is the start of the piece turned round.
+  for (let end = 0; end < 2; end++) {
+    while (parts.length > 1 && len(sub(parts[0][3], parts[0][0])) < SHORTEST) {
+      const made = joined(parts[0], parts[1]);
+      if (!made) break;
+      parts.splice(0, 2, ...made);
+      if (made.length > 1) break;
+    }
+    parts = parts.map(turned).reverse();
   }
   const places = parts.map((c) => fine(len(sub(c[3], c[0]))));
   const points = [];
@@ -158,9 +220,63 @@ export function piece(m, d0, d1) {
     const hin = before ? sub(before[2], before[3]) : scaled(sub(next[1], next[0]), -1);
     const hout = next ? sub(next[1], next[0]) : scaled(hin, -1);
     const p = Math.max(before ? places[k - 1] : 3, next ? places[k] : 3);
-    points.push({ position: rd(at, p), handle_in: rh(hin, p), handle_out: rh(hout, p) });
+    points.push({ position: rd(at, before && next ? p : END_PLACES), handle_in: rh(hin, p), handle_out: rh(hout, p) });
   }
   return points;
+}
+
+// The curve from `d0` to `d1` metres along with a point at least every `step` metres of it, for something whose section
+// changes along the road. The last step takes in a rest shorter than SHORTEST.
+export function stepped(m, d0, d1, step) {
+  const points = [];
+  for (let a = d0; a < d1 - 0.01;) {
+    const b = d1 - (a + step) < SHORTEST ? d1 : a + step;
+    joinOn(points, piece(m, a, b));
+    a = b;
+  }
+  return points;
+}
+// Where to cut the stretch from `d0` to `d1` so it is cut at each of `wanted`: its two ends, and every one of those
+// that leaves SHORTEST or more on both sides of it. One nearer another cut is left out, so no piece is a sliver.
+export function cutsOf(d0, d1, wanted) {
+  const cuts = [d0];
+  for (const d of [...wanted].sort((a, b) => a - b)) if (d - cuts[cuts.length - 1] >= SHORTEST && d1 - d >= SHORTEST) cuts.push(d);
+  cuts.push(d1);
+  return cuts;
+}
+
+// A widening lane's three stations ([metres along, how wide]), the middle one moved so neither stretch is shorter than
+// SHORTEST. The ends stay, so the lane still reaches whatever it meets. A stretch of no length goes, the lane having the
+// middle one's width there; a lane too short for two stretches is one.
+export function apart([a, mid, b]) {
+  if (mid[0] - a[0] < 0.01) return [[a[0], mid[1]], b];
+  if (b[0] - mid[0] < 0.01) return [a, [b[0], mid[1]]];
+  if (b[0] - a[0] < 2 * SHORTEST) return [a, b];
+  return [a, [Math.max(a[0] + SHORTEST, Math.min(b[0] - SHORTEST, mid[0])), mid[1]], b];
+}
+
+// A lane's stations as its edge line's paint reads them (materials/road_deck.material.wgsl, `taper_w1` and `taper_w2`):
+// its two stretches, each [from, how wide there, to, how wide there] in metres from `start`. A lane of one stretch has
+// a second of no length, at its end.
+export function taperPaint(stations, start) {
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  const [a, b, c = b] = stations.map(([d, w]) => [r3(d - start), r3(w)]);
+  return { taper_w1: [...a, ...b], taper_w2: [...b, ...c] };
+}
+
+// Where a widening lane is still thin and where it is first full, along the road: `stations` (`apart`) from 0 wide to 1,
+// or from 1 to 0. A lane with no room to widen is full all along, so it opened before it starts (two places apart, as the
+// paint divides by the way between them).
+export function opening(stations) {
+  if (stations.every((s) => s[1] === 1)) return [stations[0][0] - 2, stations[0][0] - 1];
+  const way = stations[0][1] < 1 ? stations : [...stations].reverse();
+  return [way[0][0], way.find((s) => s[1] === 1)[0]];
+}
+
+// Run `more` on from the end of `points`, where its first point stands.
+export function joinOn(points, more) {
+  if (points.length) points[points.length - 1].handle_out = more[0].handle_out;
+  points.push(...(points.length ? more.slice(1) : more));
 }
 
 // Where a road passes within `mouth` metres (flat) of `centre`: the stretches, in metres along, as

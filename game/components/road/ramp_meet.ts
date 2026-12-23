@@ -3,7 +3,7 @@
 // (as_built.ts), eased onto any junction near by, so the tilt and the gore lie on them there too.
 // A helper, not a component file.
 import { nameItHere, offMouths, roadAsBuilt } from "./as_built";
-import { finer, measure, nearestAlong, piece } from "./curves";
+import { finer, measure, nearestAlong, piece, stepped } from "../../systems/curves";
 import { easeAt } from "./junction_table";
 import { DECK_Y, GRASS, KERB, MARKS, isNatural, laidProfile, profileName } from "./profiles";
 import { CUT_BELOW, CUT_H, topChain } from "./sections";
@@ -129,12 +129,7 @@ export function rampTilt(R, main, road, mp, w0, w1) {
   const d0 = R.atEnd ? R.rm.total - run : 0, d1 = R.atEnd ? R.rm.total : run;
   const mainAt = mainNear(main, w0, w1, surfaceOf(mp, isNatural(road.components.road)));
   // A section every TILT_STEP metres: the curve cut there, as the slip's taper is.
-  const points = [];
-  for (let a = d0; a < d1 - 0.01; a += TILT_STEP) {
-    const pts = piece(R.rm, a, Math.min(d1, a + TILT_STEP));
-    if (points.length) { points[points.length - 1].handle_out = pts[0].handle_out; pts.shift(); }
-    for (const q of pts) points.push(q);
-  }
+  const points = stepped(R.rm, d0, d1, TILT_STEP);
   let raised = 0;
   const hw = R.hw;
   points.forEach((q) => {

@@ -5,7 +5,7 @@
 // in one plane whatever the hill does, and the pad never has to bend between roads that disagree. as_built.ts gives the
 // result to everything that follows the road.
 // A helper, not a component file.
-import { STEPS, measure, piece, within, alongOf } from "./curves";
+import { STEPS, measure, piece, within, alongOf } from "../../systems/curves";
 
 const RUN_IN = 40;              // how far out a road starts to ease its height and grade, when its junction doesn't say
 const EASE = 10;                // and its tilt across

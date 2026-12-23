@@ -8,7 +8,7 @@
 // a road's junctions are looked for among both, by the ids the road gives, and one that isn't there is said
 // plainly: guessing would leave the follower off the road. (With the refs of a ref, Playweft could find them all here
 // and no follower would have to name them.)
-import { throughMatrix } from "./curves";
+import { throughMatrix } from "../../systems/curves";
 import { groundOf } from "./ground_fit";
 import { easeAt, easedCurve, joinOf } from "./junction_table";
 import { JUNCTION_FIELDS, bridgeOf, mouthOf, profileOf } from "./profiles";

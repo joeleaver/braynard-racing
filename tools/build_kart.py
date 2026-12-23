@@ -11,7 +11,9 @@ ground is z = 0. --fast skips the texture bake (for checking shapes and clashes)
 Spec (paths relative to the spec file):
   anchors   {name: [x, y, z]}: points that parts share. Write "@name", or ["@name", dx, dy, dz] for a point off it,
             in place of any [x, y, z] below; moving the anchor moves everything hung on it.
-  colours   {name: {"rgb": [r, g, b] sRGB 0-1, "kind": "clay" | "wood" | "carved" | "rubber" | "metal" | "rust" | "clinker"}}
+  colours   {name: {"rgb": [r, g, b] sRGB 0-1, "kind": "clay" | "wood" | "carved" | "rubber" | "metal" | "rust" | "clinker" | "rope"}}
+            rope is clay with the soft strands of a twisted cord, for a tube with "strands"
+            "rubbed": 0-1 wears clay or leather pale along its rounded edges, most where they face up
             clinker draws overlapping-plank lap lines on a hull
             carved is wood with a few long, soft, hand-cut grain lines (for crisp boxes; the spec's "grain_spacing" in metres,
             and "grain_shade", how much of the colour is left in a cut, 0-1)
@@ -24,6 +26,11 @@ Spec (paths relative to the spec file):
             "sky": 0-1 bakes in a soft tone from where a surface faces: bright toward the sky, dark and warm toward the
             ground, so metal reads as shiny where there is little to reflect. Not for anything that spins or turns over
             "worn": 0-1 rubs the edges bright and bare
+            "beaten": {"size", "depth", "patch", "tone", "cool", "warm", "shine"} makes metal look worked and handled: broad
+            shallow hollows about size metres across (0.055) and depth deep (0.003) in the normal map, the outline unchanged, and
+            patches about patch metres across (0.09) of a cool rgb, most where it faces up, and a warm rgb, most where it faces
+            down, mixed in by tone (0-1, default 0.7); shine (0.15) is how much duller warm is than cool. {"tone": 0.6} is
+            enough to turn it on. Use it in place of "brushed", not for anything that spins
             "rust": 0-1 lets rust eat into the surface in ragged, crusty, dull patches (for tin and steel)
             "dirt": 0-1 adds patches of dried mud and dust (mud: [r, g, b] sets their colour for the whole kart;
             "dirt_rgb" on a colour sets it for that colour alone, e.g. scraps of red label on a tin)
@@ -45,6 +52,11 @@ Spec (paths relative to the spec file):
             can see: under the cap, and the end of the inner boss, so an axle at least 0.2 of the hub's radius must end there;
             with a cap it needs at least 20 segments
             "stub" and "style" (below) are for the plain wheels only, and refused here
+            "dish": how many times deeper than usual the dish of a hub with a cap is, "cap_top": how far below the tyre's side the
+            cap ends, in hub radii (default 0.06; less than 0 stands out of it)
+            "hub_paint": marks on such a hub's outside, as "paint" (below), "at" [degrees round, metres from the axle].
+            Like "paint", it keeps the whole wheel, tyre and all, out of the decimation
+            "inner_texels": the share of the wheel's texture detail its inner side gets (with "uv_rolled")
             "outset": metres its middle sits outward of pos, to widen a wheel away from the body
     tube    points [[x, y, z], ...], radius; "smooth": true bends through the points instead of jointing at them,
             "bend": radius rounds each corner to that radius, like a bent pipe; "ends": "flat" leaves off the
@@ -52,6 +64,8 @@ Spec (paths relative to the spec file):
             "sides": n models it at shipping detail instead: n sides round it, every section a true circle, each bend
             (or each point, if "smooth") in "steps" pieces (default 6; 0 leaves the corners sharp). With "closed" and "bend"
             that makes one bent loop, like a chassis. It takes "smooth" or "bend", not both
+            "strands": n twists it like cord, n strands making a whole turn in "lay" metres (default 0.05): in the baked maps
+            only, and with a colour of kind "rope". It needs "sides". In a "closed" loop "lay" gives way a little, so the twist meets itself
             "open_end": true leaves the last end for a pipe_end to finish; with "sides" there is no cap there at all
     seat    stations [[y, z, half-width, thickness], ...] from the cushion's front edge to the top of the back,
             measured from centre, dish, corner and top_corner ([across, along]: its corners at the front and the top);
@@ -97,6 +111,8 @@ Spec (paths relative to the spec file):
     plate   points [[x, y], ...] (a convex outline in its own plane), thickness, centre, tilt (its face is local
             +Z), corner (rounding); layers [{points, colour, raise}], marks [{points | ball, radius, colour}] and
             bites [[x, y, r]] for a sign's face, artwork and teeth marks
+            "drawn": true takes points as the finished outline, notches and all, and rolls its edges over by "rounding" in
+            "steps" (at least 1; for square edges "rounding": 0): crisp, at shipping detail. Its picture then comes from "paint", not layers and marks
   tube      "closed": true makes a loop (a rolled rim round a tub)
   wheel     "style": "drum" gives a tall drum tyre with soft shoulders instead of a balloon
             "stub": length of a short axle reaching inward from the hub, part of the wheel (it steers with it)
@@ -118,6 +134,20 @@ Spec (paths relative to the spec file):
   "land_axis" gives another, and tubes, balls and the like need it. With "drape" too, which must name the same part,
   it lands first and is then bent to the surface there: heights are measured from where it landed, and "sink" still counts (scaled by "flatten" too).
   "keep": true ships a part exactly as modelled, outside the decimation, for round outlines and thin fins.
+            Parts with "paint" are always kept, since cutting their triangles would smear the picture; for that reason
+            too they cannot have a "fuse" label, which remakes the surface. Nor can parts with "strands" or "texels".
+  "paint": marks drawn on a part and baked into its maps: torn labels, scratches, cracks, stitches, a sign's picture. A list,
+  later ones on top, of {"colour", "points": [[x, y], ...] (an outline to fill) or "line": [[x, y], ...] with "width" and
+  "taper" (0-1: how much it thins toward its ends) or "ring": width (all the way round a turned part or a wheel, "at" the
+  middle of the band)}, in metres, plus: "at" where its [0, 0] goes, "turn" degrees,
+  "raise" metres it stands proud (a label) or, below 0, lies sunk (a crack), "torn" metres an outline is ragged by,
+  "edge": {"colour", "width"} a dark, uneven line round an outline (torn paper, lifted tin), "soft" metres it fades over at
+  its edge, "strength" 0-1 how much of it covers (default 1), "patchy" 0-1 how far it is worn away in blotches ("grain"
+  metres across, default 0.03), "uneven" 0-1 how far a line pinches and swells along its way (a tear, not a pen stroke). Soft, weak, patchy marks make grime, rubbed metal and dust; crisp ones make cracks and labels.
+  On a turned part "at" is [degrees round its axis, metres along its profile]; on a wheel with a smooth or ribbed tread
+  [degrees round (0 back, 90 top), metres across from the middle of the tread, + outward]; on a plate [x, y]. Around a turned
+  part, metres are true where it is widest. A mark brings its colour's roughness and shine.
+  "dents": [{"at": as for paint on a turned part, "size": [round, along], "depth"}, ...] knocks soft dents into a turned part.
   Any non-wheel part may carry "name" and "pivot" [x, y, z]: parts sharing a name become one moving object with
   its origin at the pivot (e.g. "steering_wheel", which the game turns with the steering). "axis" [x, y, z] says
   which way it turns (spec frame) and goes into the GLB as an extra, in the GLB's Y-up frame. "joint":
@@ -136,6 +166,10 @@ Spec (paths relative to the spec file):
             crop a wheel's textures without losing detail (default: everything packed together). "uv_grid": cells
             along each side of the atlas (default: just enough); 4 leaves the body 3/4. "texels" on a part: its share
             of the body's detail (default 1; 2 gives it twice the pixels per metre of a plain part)
+  uv_rolled true lays round and swept shapes (turned parts, crisp wheels, tubes with sides, straps) out as plain strips and
+            rings in place of a general unwrap, which cuts them into scraps: far more of the atlas is used, so all is sharper
+  hidden    "drop" leaves out every face nobody can see from anywhere outside the object it belongs to (buried pipe ends, a
+            can's wall under a strap): those triangles are free for what does show
   bake_samples  samples for the colour and normal maps (default 4; 16 keeps fine lines smooth)
   crease    {"strength": 0-1 (default 0.55), "reach": metres, "apart": true}: how the shading in creases is baked.
             "soften": n blurs the baked shading n times by about a texel, against stair steps where parts pass through
@@ -154,6 +188,8 @@ The code, beside this file:
   kart_parts      most part types; kart_shells: plate, hull, tub; kart_wheels: wheel
                   (kart_shapes and kart_plants: the crisp geometry, leaves and blooms)
   kart_openings   slots with rolled rims through a seat
+  kart_marks      drawn marks and dents
+  kart_unroll     flat layouts for round and swept shapes; kart_hidden: leaves out faces nobody can see
   kart_sweeps     tubes with "sides", straps and fins; kart_cutouts: holes sunk into turned parts
   kart_surface    drape, land, keep, decimation and UV overlaps
   kart_checks     CLASH, FLOATING and limits
@@ -161,6 +197,7 @@ The code, beside this file:
   kart_preview    the --render views
 This file builds the parts, assembles the moving objects and writes the GLB.
 """
+import json
 import os
 import sys
 
@@ -168,6 +205,8 @@ import bpy
 from mathutils import Matrix, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kart_hidden
+import kart_marks
 import kart_surface
 from kart_spec import fast, here, render, scene, spec, spec_path  # reads the arguments and empties Blender: first
 from kart_bake import bake_game_mesh
@@ -188,14 +227,28 @@ BUILD = {"box": part_box, "planks": part_planks, "tube": part_tube, "torus": par
          "turned": part_turned, "hull": part_hull, "slab": part_slab,
          "seat": part_seat, "steering": part_steering, "leaf": part_plant, "bloom": part_plant,
          "strap": part_strap, "fins": part_fins}
+if spec.get("hidden") not in (None, "drop"):
+    raise ValueError(f'the spec\'s "hidden" is {json.dumps(spec["hidden"])}; write "drop", or leave it out to keep every face')
+for p in spec["parts"]:
+    if p.get("fuse") and (lost := [k for k in ("paint", "hub_paint", "strands", "texels") if p.get(k)]):
+        raise ValueError(f'{p.get("id", p.get("name", p["type"]))}: "{lost[0]}" would be lost, as "fuse" melts the part into a new surface; '
+                         'take out one of the two')
+    if p.get("strands") and p["type"] != "tube":
+        raise ValueError(f'{p.get("id", p.get("name", p["type"]))}: "strands" twists a "tube" into a cord; a "{p["type"]}" can\'t take it')
+    if p.get("strands") and not p.get("lay", 0.05):
+        raise ValueError(f'{p.get("id", p.get("name", p["type"]))}: "lay" is the length one whole turn of the strands takes; it can\'t be 0')
 made_parts = []  # (spec part, [objects])
 for i, p in enumerate(spec["parts"]):
     made = BUILD[p["type"]](p, i)
+    made = made if isinstance(made, list) else [made]
+    if p.get("paint") or p.get("hub_paint"): kart_marks.paint(p, made)
+    if p.get("dents"): kart_marks.dent(p, made)
     if "texels" in p:
-        for o in made if isinstance(made, list) else [made]:
+        if "inner_texels" in p: raise ValueError(f'{p["name"]}: a wheel fills a cell of its own; give it inner_texels only')
+        for o in made:
             share = o.data.attributes.new("texels", "FLOAT", "FACE").data
             share.foreach_set("value", [p["texels"]] * len(share))
-    made_parts.append((p, made if isinstance(made, list) else [made]))
+    made_parts.append((p, made))
 
 fused = {}
 for p, objs in made_parts:
@@ -207,7 +260,7 @@ for label, members in fused.items():
     p0["id"] = label
     groups.append((p0, [fuse(allobjs, label, p0["colour"], p0.get("voxel", 0.009))]))
 for p, objs in groups:
-    if p.get("keep"): kart_surface.mark_keep(objs)
+    if p.get("keep") or p.get("paint") or p.get("hub_paint"): kart_surface.mark_keep(objs)
 
 
 def surface(key, p, name):
@@ -286,6 +339,9 @@ print(f"KART {os.path.basename(spec_path)}: body {len(body.data.polygons)} faces
 
 # ---------------------------------------------------------------- moving parts at their limits
 limits_check(groups, trees, meshes, body)
+
+if spec.get("hidden") == "drop":
+    print(f"SEEN {sum(map(kart_hidden.drop, meshes))} triangles")
 
 # ---------------------------------------------------------------- game mesh: decimate, then bake the detail onto it
 if not fast:

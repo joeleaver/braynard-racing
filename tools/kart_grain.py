@@ -128,3 +128,101 @@ def polished(nt, colour, shader, brushed, sky, worn):
         rough = math_("MULTIPLY_ADD", edge.outputs[0], -0.08, rough)
     link(rough, shader.inputs["Roughness"])
     return colour, line
+
+
+def strands(nt, colour, sand):
+    """Twisted cord: soft strands lying round it, their crests a little paler and the grooves between them darker. Reads
+    the "strand" attribute, which counts strands round and along a tube. Returns (colour socket, height socket)."""
+    link = nt.links.new
+    at = nt.nodes.new("ShaderNodeAttribute"); at.attribute_name = "strand"
+
+    def math_(op, a, b, c=0.0):
+        n = nt.nodes.new("ShaderNodeMath"); n.operation = op
+        for k, v in enumerate((a, b, c)):
+            if isinstance(v, bpy.types.NodeSocket): link(v, n.inputs[k])
+            else: n.inputs[k].default_value = v
+        return n.outputs[0]
+
+    half = math_("MULTIPLY_ADD", math_("FRACT", at.outputs["Fac"], 0), 2, -1)  # -1 to 1 across a strand
+    crest = math_("SQRT", math_("SUBTRACT", 1.02, math_("MULTIPLY", half, half)), 0)  # a round back
+    tone = nt.nodes.new("ShaderNodeMapRange"); link(crest, tone.inputs["Value"])
+    for name, v in (("From Min", 0.15), ("From Max", 1.0), ("To Min", 0.66), ("To Max", 1.1)): tone.inputs[name].default_value = v
+    hue = nt.nodes.new("ShaderNodeVectorMath"); hue.operation = "SCALE"
+    link(colour, hue.inputs[0]); link(tone.outputs[0], hue.inputs["Scale"])
+    return hue.outputs[0], math_("MULTIPLY_ADD", sand, 0.12, crest)
+
+
+def rubbed(nt, colour, much):
+    """Clay or leather worn pale where it is handled: its rounded edges, most of all those that face up."""
+    link = nt.links.new
+    soft = nt.nodes.new("ShaderNodeBevel"); soft.samples = 12; soft.inputs["Radius"].default_value = 0.03
+    face = nt.nodes.new("ShaderNodeNewGeometry")
+    turn = nt.nodes.new("ShaderNodeVectorMath"); turn.operation = "DOT_PRODUCT"
+    link(soft.outputs[0], turn.inputs[0]); link(face.outputs["Normal"], turn.inputs[1])
+    edge = nt.nodes.new("ShaderNodeMapRange"); edge.interpolation_type = "SMOOTHSTEP"; link(turn.outputs["Value"], edge.inputs["Value"])
+    up = nt.nodes.new("ShaderNodeSeparateXYZ"); link(face.outputs["Normal"], up.inputs[0])
+    high = nt.nodes.new("ShaderNodeMapRange"); link(up.outputs["Z"], high.inputs["Value"])
+    cloud = nt.nodes.new("ShaderNodeTexNoise"); cloud.inputs["Scale"].default_value = 26; cloud.inputs["Detail"].default_value = 4
+    link(face.outputs["Position"], cloud.inputs["Vector"])
+    patch = nt.nodes.new("ShaderNodeMapRange"); link(cloud.outputs["Fac"], patch.inputs["Value"])
+    for n, (a, b, c, d) in ((edge, (0.998, 0.93, 0, much)), (high, (-0.6, 0.6, 0.25, 1)), (patch, (0.35, 0.6, 0.55, 1))):
+        for name, v in zip(("From Min", "From Max", "To Min", "To Max"), (a, b, c, d)): n.inputs[name].default_value = v
+    share = edge.outputs[0]
+    for n in (high, patch):
+        m = nt.nodes.new("ShaderNodeMath"); m.operation = "MULTIPLY"; link(share, m.inputs[0]); link(n.outputs[0], m.inputs[1]); share = m.outputs[0]
+    pale = nt.nodes.new("ShaderNodeMix"); pale.data_type = "RGBA"; pale.blend_type = "SCREEN"
+    link(share, pale.inputs["Factor"]); link(colour, pale.inputs[6]); pale.inputs[7].default_value = (0.42, 0.3, 0.2, 1)
+    return pale.outputs[2]
+
+
+def math_node(nt, op, a, b=0.0, c=0.0):
+    n = nt.nodes.new("ShaderNodeMath"); n.operation = op
+    for k, v in enumerate((a, b, c)):
+        if isinstance(v, bpy.types.NodeSocket): nt.links.new(v, n.inputs[k])
+        else: n.inputs[k].default_value = v
+    return n.outputs[0]
+
+
+def stained(nt, colour, look):
+    """The tone of hand-worked metal ("beaten"): cloudy patches with soft but certain edges, most of the cool ones where the
+    surface looks up and most of the warm ones where it looks down. Returns (colour socket, 0-1 socket: cool where 1)."""
+    link = nt.links.new; step = lambda *a: math_node(nt, *a)
+    geo = nt.nodes.new("ShaderNodeNewGeometry"); up = nt.nodes.new("ShaderNodeSeparateXYZ"); link(geo.outputs["Normal"], up.inputs[0])
+
+    def cloud(size, aside, detail):
+        at = nt.nodes.new("ShaderNodeVectorMath"); at.operation = "ADD"; at.inputs[1].default_value = (aside, aside * 2, -aside)
+        link(geo.outputs["Position"], at.inputs[0])
+        n = nt.nodes.new("ShaderNodeTexNoise"); link(at.outputs[0], n.inputs["Vector"])
+        for name, v in (("Scale", 1 / size), ("Detail", detail), ("Distortion", 0.7)): n.inputs[name].default_value = v
+        return n.outputs["Fac"]
+
+    def patch(value, lo, hi):
+        n = nt.nodes.new("ShaderNodeMapRange"); n.interpolation_type = "SMOOTHSTEP"; link(value, n.inputs["Value"])
+        for name, v in (("From Min", lo), ("From Max", hi)): n.inputs[name].default_value = v
+        return n.outputs[0]
+
+    lean = step("MULTIPLY", up.outputs["Z"], 0.13)
+    cool = patch(step("ADD", cloud(look["patch"], 0.0, 2.5), lean), 0.50, 0.57)
+    warm = patch(step("SUBTRACT", cloud(look["patch"] * 0.8, 3.1, 2.5), lean), 0.52, 0.60)
+    for rgb, share in ((look["warm"], warm), (look["cool"], cool)):
+        n = nt.nodes.new("ShaderNodeMix"); n.data_type = "RGBA"; link(step("MULTIPLY", share, look["tone"]), n.inputs["Factor"])
+        link(colour, n.inputs[6]); n.inputs[7].default_value = (*rgb, 1); colour = n.outputs[2]
+    return colour, step("MULTIPLY_ADD", step("SUBTRACT", cool, warm), 0.5, 0.5)
+
+
+def pressed(nt, normal, look):
+    """Broad, shallow hollows as if pressed by thumbs, side by side and uneven, laid under a surface's own fine normal:
+    returns the normal socket to feed to that one's bump."""
+    link = nt.links.new; geo = nt.nodes.new("ShaderNodeNewGeometry").outputs["Position"]
+    drift = nt.nodes.new("ShaderNodeTexNoise"); drift.inputs["Scale"].default_value = 0.7 / look["size"]; link(geo, drift.inputs["Vector"])
+    drift.inputs["Detail"].default_value = 1
+    push = nt.nodes.new("ShaderNodeVectorMath"); push.operation = "SCALE"; push.inputs["Scale"].default_value = look["size"] * 0.9
+    link(drift.outputs["Color"], push.inputs[0])
+    at = nt.nodes.new("ShaderNodeVectorMath"); at.operation = "ADD"; link(geo, at.inputs[0]); link(push.outputs[0], at.inputs[1])
+    cell = nt.nodes.new("ShaderNodeTexVoronoi"); cell.feature = "SMOOTH_F1"; link(at.outputs[0], cell.inputs["Vector"])
+    cell.inputs["Scale"].default_value = 1 / look["size"]; cell.inputs["Smoothness"].default_value = 0.4
+    hollow = math_node(nt, "MULTIPLY", cell.outputs["Distance"], cell.outputs["Distance"])  # a round-bottomed cup
+    bump = nt.nodes.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 1; bump.inputs["Distance"].default_value = look["depth"] * 2
+    link(hollow, bump.inputs["Height"])
+    if normal: link(normal, bump.inputs["Normal"])
+    return bump.outputs["Normal"]

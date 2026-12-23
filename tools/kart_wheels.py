@@ -5,7 +5,9 @@ import math
 import bmesh
 from mathutils import Matrix
 
+import kart_marks
 import kart_shapes
+import kart_unroll
 from kart_mesh import crisp, cylinder, finish, join, lathe, new_obj, rounded_box, set_rest
 from kart_spec import LUMPS
 
@@ -33,8 +35,9 @@ def crafted_wheel(p):
         lugs = new_obj("lugs", kart_shapes.tractor_lugs(carcass, w, count, tall, p.get("lug_width", 0.46),
                                                         p.get("lug_sweep", 27)))
         set_rest(lugs, Matrix()); parts.append(finish(lugs, p["colour"], 0, lumps=0))
+    if p.get("paint") or p.get("hub_paint"): kart_marks.tag_tyre(parts)
     if p.get("cap"):
-        hub, cap = kart_shapes.capped_hub_profiles(rim, w, side)
+        hub, cap = kart_shapes.capped_hub_profiles(rim, w, side, p.get("dish", 1.0), p.get("cap_top"))
         dome = lathe(p["name"] + "_cap", cap, segs // 2)  # small: half the sides still look round
         foot = lathe(p["name"] + "_hub", hub, segs)
         drop_barrel(foot)
@@ -48,6 +51,8 @@ def crafted_wheel(p):
         if p.get("trim"): drop_boss_end(hub, profile, side)
         parts.append(finish(hub, p["hub"], 0, lumps=0))
     o = join(parts, p["name"]); o.location = p["pos"]
+    if "inner_texels" in p:  # the side that faces the kart is seldom seen close: spend less of the atlas on it
+        kart_unroll.weigh(o, lambda c: p["inner_texels"] if c.x * side < -0.2 * w else 1.0)
     o.data.transform(Matrix.Translation((side * p.get("outset", 0.0), 0, 0)))
     return o
 

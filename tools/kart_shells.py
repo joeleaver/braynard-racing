@@ -5,7 +5,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
-from kart_mesh import finish, new_obj, set_rest, tiltM
+from kart_mesh import crisp, finish, new_obj, set_rest, tiltM
 from kart_parts import part_ball, part_tube
 from kart_spec import LUMPS
 
@@ -26,11 +26,50 @@ def rounded_polygon(pts, r, seg=6):
     return out
 
 
+def drawn_plate(p, i):
+    """A crisp plate whose outline is exactly as given, notches and all, its edges rolled over by "rounding"."""
+    pts = [Vector(q) for q in p["points"]]; n = len(pts); th = p["thickness"]; r = min(p.get("rounding", th * 0.35), th * 0.49)
+    square, steps = r <= 1e-6, p.get("steps", 3)
+    if steps < 1 and not square:
+        raise ValueError(f'{p.get("id", "plate")}: "steps", the pieces its rounded edge is made in, is at least 1, not {steps}; '
+                         'for square edges write "rounding": 0')
+    if sum(a.x * b.y - b.x * a.y for a, b in zip(pts, pts[1:] + pts[:1])) < 0: pts.reverse()
+    inward = []
+    for a, b, c in ((pts[k - 1], pts[k], pts[(k + 1) % n]) for k in range(n)):
+        d, e = (b - a).normalized(), (c - b).normalized(); m = Vector((-d.y - e.y, d.x + e.x)).normalized()
+        inward.append(m / max(0.6, m.dot(Vector((-d.y, d.x)))))
+    for _ in range(40):  # where a notch is too tight for the full rounding, round it less, or its edges would fold over
+        folded = {j for k in range(n) for j in (k, (k + 1) % n)
+                  if (pts[(k + 1) % n] + inward[(k + 1) % n] * r - pts[k] - inward[k] * r).dot(pts[(k + 1) % n] - pts[k])
+                  < 0.35 * (pts[(k + 1) % n] - pts[k]).length_squared}
+        if not folded: break
+        for k in folded: inward[k] = inward[k] * 0.8
+    # nothing to round: one outline for each face, not several in the same place
+    quarter = [math.pi / 2] if square else [math.radians(90 * k / steps) for k in range(steps + 1)]
+    rows = [(r * (1 - math.cos(a)), th / 2 - r + r * math.sin(a)) for a in quarter]
+    bm = bmesh.new(); rings = []
+    for inset, z in [(q, -z) for q, z in reversed(rows)] + rows:
+        rings.append([bm.verts.new((*(v + m * inset), z)) for v, m in zip(pts, inward)])
+    for A, B in zip(rings, rings[1:]):
+        for k in range(n): bm.faces.new((A[k], A[(k + 1) % n], B[(k + 1) % n], B[k]))
+    for ring in (rings[0], rings[-1]):
+        rim = bm.faces.new(ring).edges
+        for e in rim: e.smooth = not square  # square edges stay hard, not shaded round
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])  # a notched face: settle how it is cut here
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    o = new_obj(f"plate{i}", bm); o.data.transform(tiltM(p)); set_rest(o, Matrix())
+    return [crisp(o, p["colour"])]
+
+
 def part_plate(p, i):
     """A flat plate (a sign): a rounded polygon [[x, y], ...] in its own plane, thickness thick, set at centre and
     turned by tilt (its face, local +Z, points along tilt applied to +Z). layers: smaller polygons raised on the
     face in other colours; marks: tubes and balls on the face ([[x, y], ...] in the plate's frame); bites:
     [[x, y, r], ...] taken out of the edge like teeth marks."""
+    if p.get("drawn"):
+        if extra := [k for k in ("corner", "layers", "marks", "bites") if k in p]:
+            raise ValueError(f'{p.get("id", "plate")}: a "drawn" plate takes no {" or ".join(extra)}; draw its picture with "paint"')
+        return drawn_plate(p, i)
     M = tiltM(p); th = p["thickness"]
     def slab(poly, z0, z1, round_r, name):
         bm = bmesh.new()

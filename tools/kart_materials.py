@@ -21,7 +21,7 @@ def ramp(nt, src, stops):
     return r.outputs[0]
 
 
-def make_material(kind, dirt=0.0, dirt_rgb=None, rust=0.0, rough=None, spangle=0.0, brushed=0.0, sky=0.0, worn=0.0):
+def make_material(kind, dirt=0.0, dirt_rgb=None, rust=0.0, rough=None, spangle=0.0, brushed=0.0, sky=0.0, worn=0.0, rubbed=0.0, beaten=None):
     """A procedural material for baking: the part's tint (vertex colour Col) shaded with grain for its kind."""
     m = bpy.data.materials.new(kind); m.use_nodes = True
     nt = m.node_tree; L = nt.links.new
@@ -55,6 +55,10 @@ def make_material(kind, dirt=0.0, dirt_rgb=None, rust=0.0, rough=None, spangle=0
             tone = ramp(nt, one.outputs["Red"], [(0.1, 1 - 0.2 * k * spangle), (0.9, 1 + 0.12 * k * spangle)])
             mm = node(nt, "ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY"); mm.inputs["Factor"].default_value = 1
             L(out, mm.inputs[6]); L(tone, mm.inputs[7]); out = mm.outputs[2]
+    beaten = dict(beaten) if beaten else None
+    if beaten:
+        col, cool = kart_grain.stained(nt, col, {**beaten, "cool": lin(beaten["cool"]), "warm": lin(beaten["warm"])})
+        L(col, tint.inputs[6])
     if brushed or sky or worn:  # polished metal has none of the clay's mottle
         out, height = kart_grain.polished(nt, col, b, brushed, sky, worn); strength = 0.06 * brushed
     if kind == "wood":
@@ -85,6 +89,9 @@ def make_material(kind, dirt=0.0, dirt_rgb=None, rust=0.0, rough=None, spangle=0
         L(face, deep.inputs[0]); L(deep.outputs[0], h.inputs[2])
     if kind == "rubber":
         strength = 0.25
+    if kind == "rope":
+        out, height = kart_grain.strands(nt, out, sand.outputs["Fac"]); strength = 0.75
+    if rubbed: out = kart_grain.rubbed(nt, out, rubbed)
     if kind == "clinker":  # overlapping planks: a dark lap line and a lip at each strake edge, faint grain
         rest = node(nt, "ShaderNodeAttribute", attribute_name="rest").outputs["Vector"]
         sxyz = node(nt, "ShaderNodeSeparateXYZ"); L(rest, sxyz.inputs[0])
@@ -154,6 +161,9 @@ def make_material(kind, dirt=0.0, dirt_rgb=None, rust=0.0, rough=None, spangle=0
         rg = node(nt, "ShaderNodeMath", operation="MULTIPLY_ADD"); L(mask, rg.inputs[0])
         base_r = b.inputs["Roughness"].default_value; rg.inputs[1].default_value = 0.92 - base_r
         rg.inputs[2].default_value = base_r; L(rg.outputs[0], b.inputs["Roughness"])
+    if beaten:  # duller where it is warm, shinier where it is cool
+        r = b.inputs["Roughness"]; was = r.links[0].from_socket if r.links else r.default_value
+        L(kart_grain.math_node(nt, "MULTIPLY_ADD", kart_grain.math_node(nt, "SUBTRACT", 0.5, cool), beaten["shine"], was), r)
     if dirt:  # dried mud and dust in patches, more of it the higher dirt is (0-1)
         mud = node(nt, "ShaderNodeTexNoise"); mud.inputs["Scale"].default_value = 4.5 if dirt_rgb else 9
         mud.inputs["Detail"].default_value = 7; mud.inputs["Roughness"].default_value = 0.7; L(geo, mud.inputs["Vector"])
@@ -180,6 +190,7 @@ def make_material(kind, dirt=0.0, dirt_rgb=None, rust=0.0, rough=None, spangle=0
     bump = node(nt, "ShaderNodeBump"); bump.inputs["Strength"].default_value = strength
     bump.inputs["Distance"].default_value = 0.002
     L(height, bump.inputs["Height"]); L(bump.outputs["Normal"], b.inputs["Normal"])
+    if beaten and beaten["depth"]: L(kart_grain.pressed(nt, None, beaten), bump.inputs["Normal"])
     return m
 
 
@@ -190,10 +201,14 @@ def metal_share(kind, rough, metallic):
 
 
 MATS = {}
-def material(kind, dirt=0.0, dirt_rgb=None, rust=0.0, rough=None, metallic=None, spangle=0.0, brushed=0.0, sky=0.0, worn=0.0):
-    key = (kind, dirt, tuple(dirt_rgb) if dirt_rgb else None, rust, rough, metallic, spangle, brushed, sky, worn)
+def material(kind, dirt=0.0, dirt_rgb=None, rust=0.0, rough=None, metallic=None, spangle=0.0, brushed=0.0, sky=0.0, worn=0.0, rubbed=0.0, beaten=None, art=None):
+    """The material for a colour, made once. art: marks drawn on one part (kart_marks), which then has a material of its own."""
+    key = (kind, dirt, tuple(dirt_rgb) if dirt_rgb else None, rust, rough, metallic, spangle, brushed, sky, worn, rubbed, beaten, art["images"][0].name if art else None)
     if key not in MATS:
-        MATS[key] = m = make_material(kind, dirt, dirt_rgb, rust, rough, spangle, brushed, sky, worn)
+        MATS[key] = m = make_material(kind, dirt, dirt_rgb, rust, rough, spangle, brushed, sky, worn, rubbed, beaten)
         if fast and kind == "metal":  # nothing is baked: show it as it will ship (a bake needs it unmetallic, or it is black)
             m.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value = metal_share(kind, rough, metallic)
+        if art:
+            import kart_marks  # it needs this module first
+            kart_marks.over_material(m, art)
     return MATS[key]

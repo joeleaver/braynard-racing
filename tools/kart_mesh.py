@@ -1,4 +1,5 @@
 """Making and finishing build_kart.py's objects: lathes and rounded boxes, clay finish and tint, joining."""
+import json
 import math
 import random
 
@@ -6,6 +7,7 @@ import bmesh
 import bpy
 from mathutils import Euler, Matrix, Vector
 
+import kart_unroll
 from kart_materials import material
 from kart_spec import LUMPS, colour, lin, scene, spec
 
@@ -37,16 +39,30 @@ def shift_rest(o):
 CLOUDS = bpy.data.textures.new("lumps", "CLOUDS"); CLOUDS.noise_scale = 0.09
 
 
+def colour_look(name):
+    """A colour's rgb, its kind, and the rest of what material() takes, in its order: dirt, dirt_rgb, rust, roughness,
+    metallic, spangle, brushed, sky, worn, rubbed, beaten (a tuple of pairs, so that it can be a key)."""
+    rgb, kind = colour(name); c = spec["colours"][name]; c = c if isinstance(c, dict) else {}
+    return rgb, kind, (c.get("dirt", 0.0), c.get("dirt_rgb"), c.get("rust", 0.0), c.get("roughness"), c.get("metallic"),
+                       c.get("spangle", 0.0), c.get("brushed", 0.0), c.get("sky", 0.0), c.get("worn", 0.0), c.get("rubbed", 0.0),
+                       beaten(name, c["beaten"]) if c.get("beaten") is not None else None)
+
+
+BEATEN = {"size": 0.055, "depth": 0.003, "patch": 0.09, "tone": 0.7, "cool": (0.62, 0.66, 0.74), "warm": (0.62, 0.52, 0.42), "shine": 0.15}
+
+
+def beaten(name, given):
+    """A colour's "beaten" with its defaults filled in, as sorted pairs."""
+    if not given or not isinstance(given, dict):
+        raise ValueError(f'colour {name}: "beaten" says how it is worked, such as {{"tone": 0.6}}, not {json.dumps(given)}; '
+                         'leave it out for a colour that is not beaten')
+    if extra := sorted(set(given) - set(BEATEN)): raise ValueError(f'colour {name}: "beaten" takes no {", ".join(extra)}')
+    return tuple(sorted((k, tuple(v) if isinstance(v, (list, tuple)) else v) for k, v in {**BEATEN, **given}.items()))
+
+
 def finish(o, colour_name, subdiv=2, vary=0.0, lumps=None):
-    rgb, kind = colour(colour_name)
-    c = spec["colours"][colour_name]; dirt = c.get("dirt", 0.0) if isinstance(c, dict) else 0.0
-    drgb = c.get("dirt_rgb") if isinstance(c, dict) else None
-    rst = c.get("rust", 0.0) if isinstance(c, dict) else 0.0
-    rgh = c.get("roughness") if isinstance(c, dict) else None
-    met = c.get("metallic") if isinstance(c, dict) else None
-    spg = c.get("spangle", 0.0) if isinstance(c, dict) else 0.0
-    polish = [c.get(k, 0.0) if isinstance(c, dict) else 0.0 for k in ("brushed", "sky", "worn")]
-    o.data.materials.clear(); o.data.materials.append(material(kind, dirt, drgb, rst, rgh, met, spg, *polish))
+    rgb, kind, look = colour_look(colour_name)
+    o.data.materials.clear(); o.data.materials.append(material(kind, *look))
     if subdiv:
         s = o.modifiers.new("subd", "SUBSURF"); s.levels = s.render_levels = subdiv
     lumps = LUMPS if lumps is None else lumps
@@ -106,6 +122,7 @@ def lathe(name, profile, segs=40):
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     o = new_obj(name, bm); set_rest(o, Matrix())
+    if kart_unroll.ON: kart_unroll.lathe(o, profile, segs)
     return o
 
 

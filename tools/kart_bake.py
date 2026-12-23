@@ -5,7 +5,9 @@ import os
 
 import bpy
 
+import kart_marks
 import kart_surface
+import kart_unroll
 from kart_materials import MATS, metal_share
 from kart_spec import here, scene, spec
 
@@ -19,6 +21,9 @@ def budget(name):
 
 MARGIN = 8  # pixels each baked piece is spread past its edge
 GAP = MARGIN + 2  # pixels between one object's pieces and another's, so the margin round one never paints over the other
+
+
+KEEP_SQUARE = {"rotate_method": "CARDINAL"} if kart_unroll.ON else {}  # rolled strips stay square to the pixels
 
 
 def pack_cells(objs):
@@ -35,7 +40,7 @@ def pack_cells(objs):
             for f in o.data.polygons:
                 for k in f.loop_indices: uv[k].uv *= share[f.index].value or 1.0
         bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT")
-        bpy.ops.uv.select_all(action="SELECT"); bpy.ops.uv.pack_islands(margin=0.004 if big else 0.008)
+        bpy.ops.uv.select_all(action="SELECT"); bpy.ops.uv.pack_islands(margin=0.004 if big else 0.008, **KEEP_SQUARE)
         bpy.ops.object.mode_set(mode="OBJECT")
         pad = max(0.003, GAP / 2 * grid / spec.get("texture", 2048))
         for d in o.data.uv_layers.active.data:
@@ -49,7 +54,7 @@ def pack_together(objs):
     for o in objs: o.select_set(True)
     bpy.context.view_layer.objects.active = objs[0]
     bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT"); bpy.ops.uv.select_all(action="SELECT")
-    bpy.ops.uv.pack_islands(margin_method="FRACTION", margin=GAP / 2 / spec.get("texture", 2048))  # each side of an island
+    bpy.ops.uv.pack_islands(margin_method="FRACTION", margin=GAP / 2 / spec.get("texture", 2048), **KEEP_SQUARE)  # each side of an island
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
@@ -82,6 +87,9 @@ def bake_game_mesh(meshes):
     bpy.context.view_layer.objects.active = lows[0]
     bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.003)
+    if kart_unroll.ON:  # the round and swept parts have layouts of their own: put those in, then unwrap only the rest
+        kart_unroll.lay_out(lows); bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.003)
+        bpy.ops.mesh.select_all(action="SELECT"); bpy.ops.uv.select_all(action="SELECT"); bpy.ops.uv.average_islands_scale()
     bpy.ops.uv.pack_islands(margin=0.003)
     kart_surface.part_overlaps(lows)
     bpy.ops.object.mode_set(mode="OBJECT")
@@ -131,7 +139,7 @@ def bake_game_mesh(meshes):
     imgs["metal"] = bpy.data.images.new("kart_metal", size, size, is_data=True)
     for (kind, *_), m in MATS.items():
         bs_ = m.node_tree.nodes["Principled BSDF"]
-        rough_, metallic_ = _[3], _[4]  # (dirt, dirt_rgb, rust, rough, metallic, spangle, brushed, sky, worn)
+        rough_, metallic_ = _[3], _[4]  # (dirt, dirt_rgb, rust, rough, metallic, spangle, brushed, sky, worn, rubbed, beaten, marks)
         mv = metal_share(kind, rough_, metallic_)
         bs_.inputs["Emission Color"].default_value = (mv, mv, mv, 1); bs_.inputs["Emission Strength"].default_value = 1
         rm = m.node_tree.nodes.get("rustmask")
@@ -139,6 +147,7 @@ def bake_game_mesh(meshes):
             inv = m.node_tree.nodes.new("ShaderNodeMath"); inv.operation = "MULTIPLY_ADD"
             m.node_tree.links.new(rm.outputs[0], inv.inputs[0]); inv.inputs[1].default_value = -mv; inv.inputs[2].default_value = mv
             m.node_tree.links.new(inv.outputs[0], bs_.inputs["Emission Color"])
+        kart_marks.metal_over(m, "Emission Color")
     target(imgs["metal"]); scene.cycles.samples = 1
     bpy.ops.object.bake(type="EMIT", use_selected_to_active=False); print("BAKED metal", flush=True)
     import numpy as np
@@ -181,7 +190,7 @@ def bake_game_mesh(meshes):
     for o in lows:
         o.data.materials.clear(); o.data.materials.append(km)
         if "Col" in o.data.color_attributes: o.data.color_attributes.remove(o.data.color_attributes["Col"])
-        for extra in ("rest", "lengthwise", "grain", "texels"):
+        for extra in ("rest", "lengthwise", "grain", "texels", "paint", "rolled", "strand"):
             if extra in o.data.attributes: o.data.attributes.remove(o.data.attributes[extra])
     for o in highs: bpy.data.objects.remove(o)
     meshes = lows

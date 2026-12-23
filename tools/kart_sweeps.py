@@ -123,6 +123,35 @@ def tube(points, radius, sides=16, closed=False, caps=("round", "round")):
     return bm
 
 
+def path_of(points, closed):
+    """The points tube() puts its sections at."""
+    path = tidy(points)
+    if closed and (path[0] - path[-1]).length < 1e-5: path.pop()
+    return path
+
+
+def count_strands(o, path, sides, count, lay, closed, domes, radius):
+    """Number the strands of a twisted cord round and along a tube, for the "rope" material: count of them round it, one
+    whole turn in lay metres. Corners carry the number ("strand"), so the count runs on past the seam. Round a closed loop
+    lay gives way a little, so that a whole number of strands goes by and the twist meets itself."""
+    at = o.data.attributes.new("strand", "FLOAT", "CORNER").data
+    far = lengths(path); last = len(path) - 1
+    if closed:
+        whole = far[-1] + (path[0] - path[-1]).length
+        lay = count * whole / (round(count * whole / lay) or math.copysign(1, lay))
+    rows = [k for k in range(len(path)) for _ in range(sides)]
+    for end in domes:
+        for d in (30, 58, 80):
+            far.append((-1 if end == 0 else 1) * radius * math.radians(d) + (0 if end == 0 else far[len(path) - 1]))
+            rows += [len(far) - 1] * sides
+    for f in o.data.polygons:
+        js = [v % sides for v in f.vertices]; wraps = {0, sides - 1} <= set(js) and len(js) == 4
+        closing = closed and {rows[v] for v in f.vertices} == {0, last}  # the stretch that closes the loop: on past the last section
+        for k, v, j in zip(f.loop_indices, f.vertices, js):
+            along = whole if closing and rows[v] == 0 else far[rows[v]]
+            at[k].value = count * ((sides if wraps and j == 0 else j) / sides + along / lay) + 1000
+
+
 def strap(points, side, width, thickness, bevel=None):
     """A flat bar bent along points: width across it (along side), thickness the other way, edges softly rounded."""
     path = tidy(points)

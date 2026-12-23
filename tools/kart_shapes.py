@@ -166,15 +166,18 @@ def hub_profile(radius, width, side):
     return [(side * x * width / 2, r * radius) for x, r in HUB]
 
 
-def capped_hub_profiles(radius, width, side):
+def capped_hub_profiles(radius, width, side, dish=1.0, cap_top=None):
     """The hub with a stepped dish on its outside, and the round cap that sits in the middle in a colour of its own.
-    The cap's foot goes a little way in, so nothing shows between them."""
+    The cap's foot goes a little way in, so nothing shows between them. dish: how many times deeper than drawn the dish is;
+    cap_top: how far below the tyre's side the cap comes, in place of CAP_TOP (less than 0 stands out of it)."""
+    front = [(d * dish if r < 0.8 else d, r) for d, r in CAPPED_HUB]
+    top = CAP_TOP if cap_top is None else cap_top
     face = 0.99 * width / 2
     at = lambda deep, r: (side * (face - deep * radius), r * radius)
-    foot = CAPPED_HUB[0]
-    outer = [at(foot[0] + 0.03, foot[1] - 0.02)] + [at(*q) for q in CAPPED_HUB]
+    foot = front[0]
+    outer = [at(foot[0] + 0.03, foot[1] - 0.02)] + [at(*q) for q in front]
     inner = [(side * x * width / 2, r * radius) for x, r in CAPPED_HUB_BACK]
-    dome = [at(foot[0] + (CAP_TOP - foot[0]) * math.cos(a), (foot[1] + 0.02) * math.sin(a))
+    dome = [at(foot[0] + (top - foot[0]) * math.cos(a), (foot[1] + 0.02) * math.sin(a))
             for a in (math.radians(d) for d in (0, 22, 45, 68, 90))]
     dome[0] = (dome[0][0], 0.0)
     return outer + inner, dome + [at(foot[0] + 0.03, foot[1] + 0.02)]

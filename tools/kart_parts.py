@@ -10,6 +10,7 @@ import kart_cutouts
 import kart_plants
 import kart_shapes
 import kart_sweeps
+import kart_unroll
 from kart_mesh import (axis_matrix, crisp, cylinder, finish, lathe, new_obj, rounded_box, set_rest, shift_rest, tiltM)
 from kart_spec import LUMPS, colour, scene, spec
 
@@ -91,6 +92,11 @@ def swept_tube(p, i):
     elif p.get("bend"):
         pts = kart_shapes.fillet(pts, p["bend"], steps)
     o = new_obj(f"tube{i}", kart_sweeps.tube(pts, p["radius"], p["sides"], closed, caps))
+    if kart_unroll.ON or p.get("strands"):
+        path = kart_sweeps.path_of(pts, closed); domes = [] if closed else [k for k in (0, 1) if caps[k] == "round"]
+        if p.get("strands"): kart_sweeps.count_strands(o, path, p["sides"], p["strands"], p.get("lay", 0.05), closed, domes,
+                                                      p["radius"])
+        if kart_unroll.ON: kart_unroll.tube(o, path, p["radius"], p["sides"], closed, domes)
     shift_rest(o)
     o.data.attributes.new("lengthwise", "FLOAT", "POINT").data.foreach_set("value", [1.0] * len(o.data.vertices))
     return finish(o, p["colour"], 0, lumps=p.get("lumps", 0))
@@ -99,6 +105,11 @@ def swept_tube(p, i):
 def part_strap(p, i):
     pts = kart_shapes.fillet(p["points"], p["bend"], p.get("steps", 5)) if p.get("bend") else p["points"]
     o = new_obj(f"strap{i}", kart_sweeps.strap(pts, p["side"], p["width"], p["thickness"], p.get("bevel")))
+    if kart_unroll.ON:
+        path = kart_sweeps.tidy(pts); far = kart_sweeps.lengths(path); around = [0.0]
+        ring = [v.co for v in o.data.vertices[:8]]
+        for a, b in zip(ring, ring[1:] + ring[:1]): around.append(around[-1] + (b - a).length)
+        kart_unroll.sweep(o, {v.index: divmod(v.index, 8) for v in o.data.vertices}, around, far)
     shift_rest(o)
     return crisp(o, p["colour"])
 
@@ -112,6 +123,8 @@ def part_fins(p, i):
 
 def part_tube(p, i):
     if p.get("sides"): return swept_tube(p, i)
+    if p.get("strands"):
+        raise ValueError(f'{p.get("id", "tube")}: "strands" needs "sides", the number of sides round the tube: add for example "sides": 8')
     cu = bpy.data.curves.new(f"tube{i}", "CURVE"); cu.dimensions = "3D"
     cu.bevel_depth = p["radius"]; cu.bevel_resolution = 4; cu.use_fill_caps = True
     pts = kart_shapes.fillet(p["points"], p["bend"]) if p.get("bend") else p["points"]; closed = p.get("closed", False); smooth = p.get("smooth", False) or closed

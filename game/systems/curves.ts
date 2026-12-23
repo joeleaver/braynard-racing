@@ -49,14 +49,22 @@ const REDRAWN = 0.3;
 // Drawn afresh over REDRAWN, a turn bends the tighter the bigger it is and the nearer the cut is to the point: at this
 // limit, cut a centimetre from it, to a radius of about 8 m. A road's own points turn far less than this.
 const CORNER = 0.01;
-// Decimals the ends of a piece are written to. Two pieces that meet share that point, and either may start on a short
-// part of its own, so both write it alike and finely enough for any part a centimetre long or more.
-const END_PLACES = 9;
+// Two spans of road only meet at a point the curve runs straight on through, to this much of a turn (radians): each
+// lays its end square to its own heading, so a turn of CORNER would open 15 cm between them at a freeway's edge.
+const STRAIGHT_ON = 0.0005;
+// Decimals the ends of a piece are written to: a tenth of a millimetre, so a cut worked out again a hair off (the
+// road's length summed afresh after a point was moved far back along it) is still the same number. Beside a point of
+// the curve it takes more (`endPlaces`).
+const END_PLACES = 4;
+// Decimals for the ends of pieces joined into a curve that is cut again (`easedCurve`, junction_table.ts): those may be
+// a few centimetres long, so nothing is rounded away there, and the pieces of the road itself are cut from it afterwards.
+export const EXACT = 9;
 
 export const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 export const scaled = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
 export const len = (a) => Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const r3 = (a) => [Math.round(a[0] * 1000) / 1000, Math.round(a[1] * 1000) / 1000, Math.round(a[2] * 1000) / 1000];
 // A point rounded to `places` decimals.
@@ -81,6 +89,12 @@ export function bezier(c, u) {
   const v = 1 - u;
   return add(add(scaled(c[0], v * v * v), scaled(c[1], 3 * v * v * u)), add(scaled(c[2], 3 * v * u * u), scaled(c[3], u * u * u)));
 }
+
+// Which way a span heads at `u`, as long as it is fast there.
+const slope = (c, u) => {
+  const v = 1 - u;
+  return add(add(scaled(sub(c[1], c[0]), 3 * v * v), scaled(sub(c[2], c[1]), 6 * v * u)), scaled(sub(c[3], c[2]), 3 * u * u));
+};
 
 // The four weights `bezier` gives a span's points at each of those steps, the same for every span.
 const WEIGHTS = Array.from({ length: STEPS }, (_, i) => {
@@ -111,7 +125,7 @@ export function measure(curve) {
       x = tx; y = ty; z = tz;
     }
   }
-  return { spans, lengths, total };
+  return { spans, lengths, total, closed: !!curve.closed };
 }
 
 // Which Bezier span `d` metres along lands in, and how far along it (0 to 1).
@@ -130,6 +144,40 @@ function locate(m, d) {
   const long = m.lengths[step] - start;
   const within = long > 0 ? (d - start) / long : 0;
   return [Math.floor(step / STEPS), (step % STEPS) / STEPS + within / STEPS];
+}
+
+// Up across a path heading `along` (a unit vector), as Playweft's frames take it (pw_components
+// `upright`): +Y laid square to it, or +X where it runs straight up.
+export function uprightOf(along) {
+  const unit = (v) => { const l = Math.hypot(...v); return l > 0 ? v.map((x) => x / l) : null; };
+  return unit([-along[0] * along[1], 1 - along[1] * along[1], -along[2] * along[1]])
+    || unit([1 - along[0] * along[0], -along[1] * along[0], -along[2] * along[0]]) || [0, 1, 0];
+}
+
+// A measured curve as `pw.curve.path` answers one: its `length`, `at(d)` (the place `d` metres along, the way it heads,
+// its right and its up, as near the world's as that allows) and `offset(d, right, up)`. Where the curve is measured
+// already this costs nothing more, and measuring a long road a second time is a tenth of all the work its build may do.
+// (No tilt: a road is built without any.)
+export function pathOf(m) {
+  const at = (d) => {
+    const way = m.closed && m.total > 0 ? d - Math.floor(d / m.total) * m.total : d;
+    let [i, u] = locate(m, way);
+    const c = m.spans[i];
+    if (way > 0 && way < m.total) {
+      // The step's own length is a straight; the curve in it is met a hair further on.
+      const step = Math.min(STEPS - 1, Math.floor(u * STEPS)), k = i * STEPS + step, start = k ? m.lengths[k - 1] : 0;
+      const speed = len(slope(c, u)), off = way - start - len(sub(bezier(c, u), bezier(c, step / STEPS)));
+      if (speed > 1e-9) u = Math.max(0, Math.min(1, u + off / speed));
+    }
+    let h = slope(c, u);
+    if (!(len(h) > 1e-9)) h = sub(bezier(c, Math.min(1, u + 1 / STEPS)), bezier(c, Math.max(0, u - 1 / STEPS)));
+    const long = len(h), along = long > 0 ? scaled(h, 1 / long) : [0, 0, 0], up = uprightOf(along);
+    return { position: bezier(c, u), along, right: cross(along, up), up };
+  };
+  return {
+    length: m.total, closed: m.closed, at,
+    offset: (d, a, b) => { const f = at(d); return add(f.position, add(scaled(f.right, a), scaled(f.up, b))); },
+  };
 }
 
 // A Bezier span cut at `u`: the part before and the part after (de Casteljau, so the joint keeps one
@@ -199,13 +247,25 @@ function joined(c, next) {
   return rest ? [one, rest] : [one];
 }
 
+// How many decimals a cut `u` along span `i` is written to: as many as the way from it to the nearest of the curve's
+// points needs (`fine`), so a part that ends at that point isn't bent. It goes by the place alone, not by the piece, so
+// the two pieces that meet there write one number.
+function endPlaces(m, i, u) {
+  const n = m.spans.length, at = bezier(m.spans[i], u), near = [];
+  for (const k of [i - 1, i, i + 1]) {
+    const c = m.spans[k] || (m.closed ? m.spans[(k + n) % n] : null);
+    if (c) for (const end of [c[0], c[3]]) { const l = len(sub(end, at)); if (l > SNAP) near.push(l); }
+  }
+  return near.length ? Math.min(EXACT, fine(Math.min(...near))) : 0;
+}
+
 // The curve from `d0` to `d1` metres along, as a curve's points: the author's own Bezier spans, cut
 // exactly (de Casteljau), so every part bends as the author's curve does there. A cut within SNAP of one
 // of the author's points is made at the point; a point of the author's within SHORTEST of an end gives way
 // (`joined`), unless it is a corner, so the piece neither starts nor ends on a sliver, wherever it is cut. Handles, and points
 // inside the piece, keep the decimals a short part needs (`fine`), so rounding cannot bend it, and the ends
-// are written alike by both pieces that meet there (END_PLACES).
-export function piece(m, d0, d1) {
+// are written alike by both pieces that meet there: to `least` decimals, or more beside a point (`endPlaces`).
+export function piece(m, d0, d1, least = END_PLACES) {
   // Where `d` falls, as [span, along it], moved onto the author's point when it is within SNAP of one
   // (measured straight: beside a short handle the curve creeps, and a cut a few millimetres along it
   // can stand micrometres from the point).
@@ -219,6 +279,9 @@ export function piece(m, d0, d1) {
   if (i1 + u1 <= i0 + u0) { [i0, u0] = locate(m, d0); [i1, u1] = locate(m, d1); }
   if (u0 >= 1 && i0 < i1) { i0++; u0 = 0; }
   if (u1 <= 0 && i1 > i0) { i1--; u1 = 1; }
+  // A piece shorter than SHORTEST has no neighbour to agree with (`piecesOf` makes none), only its own length to keep.
+  const whole = i0 === i1 ? len(sub(bezier(m.spans[i1], u1), bezier(m.spans[i0], u0))) : Infinity, own = whole < SHORTEST ? fine(whole) : 0;
+  const ends = [Math.max(least, own, endPlaces(m, i0, u0)), Math.max(least, own, endPlaces(m, i1, u1))];
   let parts = [];
   if (i0 === i1) {
     const after = split(m.spans[i0], u0)[1];
@@ -246,7 +309,7 @@ export function piece(m, d0, d1) {
     const hin = before ? sub(before[2], before[3]) : scaled(sub(next[1], next[0]), -1);
     const hout = next ? sub(next[1], next[0]) : scaled(hin, -1);
     const p = Math.max(before ? places[k - 1] : 3, next ? places[k] : 3);
-    points.push({ position: rd(at, before && next ? p : END_PLACES), handle_in: rh(hin, p), handle_out: rh(hout, p) });
+    points.push({ position: rd(at, before && next ? p : ends[before ? 1 : 0]), handle_in: rh(hin, p), handle_out: rh(hout, p) });
   }
   return points;
 }
@@ -262,6 +325,39 @@ export function stepped(m, d0, d1, step) {
   }
   return points;
 }
+// The curve's own point nearest `d` metres along, in metres along, if there is one within `reach` that the curve
+// runs straight on through; else `d`. A road cut at its own points is cut at the same places whatever is moved further back along it, where a cut so
+// many metres from its start would slide with every change of its length.
+function atPoint(m, d, reach) {
+  const [i] = locate(m, d);
+  let best = d, off = reach;
+  for (const k of [i, i + 1]) {
+    if (k < 1 || k >= m.spans.length) continue;
+    const at = m.lengths[k * STEPS - 1], arrives = heading(turned(m.spans[k - 1])), leaves = heading(m.spans[k]);
+    if (Math.abs(at - d) < off && arrives && leaves && len(add(arrives, leaves)) <= STRAIGHT_ON) { best = at; off = Math.abs(at - d); }
+  }
+  return best;
+}
+
+// Where a road is cut between `a` and `b` metres along, both of those included: about `step` apart, each at the curve's own
+// point nearest that (`atPoint`), or `step` on from the last where none is near; the last piece is up to half as long again.
+export function spanCuts(m, a, b, step) {
+  const cuts = [a];
+  for (let d = a; b - d > step * 1.5;) { d = atPoint(m, d + step, step / 4); cuts.push(d); }
+  return [...cuts, b];
+}
+
+// How deep something laid along a line goes at each of its points, from how deep each needs (`lows`, heights): the
+// lowest of its own and its neighbours', so it is deep enough all the way between two points too, and what one point
+// needs reaches no further than the next. Round a `ring` the first point and the last are one place.
+export function lowsAlong(lows, ring = false) {
+  const n = lows.length;
+  const at = (i) => (i >= 0 && i < n ? lows[i] : ring && n > 1 ? lows[i < 0 ? n - 2 : 1] : Infinity);
+  const out = lows.map((low, i) => Math.min(at(i - 1), low, at(i + 1)));
+  if (ring && n) out[0] = out[n - 1] = Math.min(out[0], out[n - 1]);
+  return out;
+}
+
 // Where to cut the stretch from `d0` to `d1` so it is cut at each of `wanted`: its two ends, and every one of those
 // that leaves SHORTEST or more on both sides of it. One nearer another cut is left out, so no piece is a sliver.
 export function cutsOf(d0, d1, wanted) {
@@ -309,11 +405,14 @@ export function joinOn(points, more) {
 // [enter, leave]. A road that starts or ends inside gives a stretch from 0 or to its length.
 export function within(path, centre, mouth) {
   const off = (d) => { const q = path.at(d).position; return Math.hypot(q[0] - centre[0], q[2] - centre[2]) - mouth; };
-  const edge = (a, b) => {                       // off(a) and off(b) differ in sign
-    let fa = off(a);
-    for (let i = 0; i < 24; i++) {
-      const m = (a + b) / 2, fm = off(m);
-      if ((fm < 0) === (fa < 0)) { a = m; fa = fm; } else b = m;
+  // Where the road crosses the circle between `a` and `b`, off(a) and off(b) differing in sign: found to a ten-millionth of
+  // a millimetre (by false position, halving the end that stays, so in a few steps), so that it is the same place
+  // however the walk below came to it.
+  const edge = (a, fa, b, fb) => {
+    for (let i = 0, kept = 0; i < 60 && b - a > 1e-10; i++) {
+      const guess = (a * fb - b * fa) / (fb - fa), m = guess > a && guess < b ? guess : (a + b) / 2, fm = off(m);
+      if (Math.abs(fm) < 1e-10) return m;
+      if ((fm < 0) === (fa < 0)) { a = m; fa = fm; if (kept < 0) fb /= 2; kept = -1; } else { b = m; fb = fm; if (kept > 0) fa /= 2; kept = 1; }
     }
     return (a + b) / 2;
   };
@@ -327,10 +426,11 @@ export function within(path, centre, mouth) {
   let prevD = 0, prevIn = o < 0;
   for (;;) {
     const dd = Math.min(prevD + Math.max(1, Math.abs(o) * 0.8), path.length);
+    const before = o;
     o = off(dd);
     const isIn = o < 0;
     if (isIn !== prevIn) {
-      const e = edge(prevD, dd);
+      const e = edge(prevD, before, dd, o);
       if (isIn) start = e; else { out.push([start, e]); start = null; }
     }
     prevD = dd; prevIn = isIn;

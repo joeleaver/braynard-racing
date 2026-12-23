@@ -5,7 +5,7 @@
 // in one plane whatever the hill does, and the pad never has to bend between roads that disagree. as_built.ts gives the
 // result to everything that follows the road.
 // A helper, not a component file.
-import { STEPS, measure, piece, within, alongOf } from "../../systems/curves";
+import { EXACT, STEPS, alongOf, measure, pathOf, piece, within } from "../../systems/curves";
 
 const RUN_IN = 40;              // how far out a road starts to ease its height and grade, when its junction doesn't say
 const EASE = 10;                // and its tilt across
@@ -101,7 +101,7 @@ function sameWhereTheyMeet(path, gaps, total, loop) {
 // the eased curve.
 export function easedCurve(curve, joins, bridge = null) {
   if (!joins.length) return { curve, m: measure(curve), mouths: [], gaps: [] };
-  const m = measure(curve), path = pw.curve.path(curve);
+  const m = measure(curve), path = pathOf(m);
   const gaps = [];
   for (const j of joins) for (const [from, to] of within(path, [j.table.x, j.table.y, j.table.z], j.mouth)) gaps.push({ from, to, table: j.table, run: j.run, id: j.id, name: j.name });
   gaps.sort((a, b) => a.from - b.from);
@@ -167,7 +167,7 @@ export function easedCurve(curve, joins, bridge = null) {
   const r5 = (v) => Math.round(v * 1e5) / 1e5;
   const points = [], at = [0];                // `at`: which of the points stands at each cut
   for (let k = 0; k + 1 < cuts.length; k++) {
-    const pts = piece(m, cuts[k], cuts[k + 1]), along = alongOf(pts, cuts[k], cuts[k + 1]);
+    const pts = piece(m, cuts[k], cuts[k + 1], EXACT), along = alongOf(pts, cuts[k], cuts[k + 1]);
     pts.forEach((q, i) => {
       const [c, g] = change(along[i]);
       q.position = [q.position[0], r5(q.position[1] + c), q.position[2]];

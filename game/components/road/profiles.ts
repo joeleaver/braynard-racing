@@ -3,8 +3,8 @@
 // ---- Profiles, as data -------------------------------------------------------------------------
 // deck: half its width; kerb: a flush strip beyond the deck, 0 for none; verge: flat grass beyond
 // that; depth and slope: the bank from the verge down into the ground (metres down, and across per
-// metre down). repeat: the deck material's dash period (metres): spans are cut at whole numbers of
-// them where they can be, and each deck span tells its material where it starts along the road. span: how long a span is aimed at. material: the deck's material.
+// metre down). repeat: the deck material's dash period (metres); each deck span tells its material where it starts
+// along the road, so the dashes run on over the joints. span: how long a span is aimed at. material: the deck's material.
 export const GRASS = "01M7401DG253AMVJXK6H82N33K";
 export const KERB = "01M7TXFYTVTZPQ53CG8VXAMNFN";
 export const PARAPET = "01M7TXFYWMQTG4T8QK8K89JRY2";

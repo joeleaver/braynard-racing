@@ -8,7 +8,7 @@
 // a road's junctions are looked for among both, by the ids the road gives, and one that isn't there is said
 // plainly: guessing would leave the follower off the road. (With the refs of a ref, Playweft could find them all here
 // and no follower would have to name them.)
-import { throughMatrix } from "../../systems/curves";
+import { pathOf, throughMatrix } from "../../systems/curves";
 import { groundOf } from "./ground_fit";
 import { easeAt, easedCurve, joinOf } from "./junction_table";
 import { JUNCTION_FIELDS, bridgeOf, mouthOf, profileOf } from "./profiles";
@@ -46,7 +46,7 @@ export function roadAsBuilt(object, road, terrain, how) {
   const raw = road.matrix ? throughMatrix(road.components.curve, road.matrix) : road.components.curve;
   const bridge = bridgeOf(own, profileOf(own.profile).repeat);
   const { curve, m, mouths, gaps } = easedCurve(raw, joined.map((j) => joinOf(ground, own.terrain, j, mouthOf(j.components.junction))), bridge);
-  return { name: road.name, curve, m, path: pw.curve.path(curve), mouths, gaps, bridge };
+  return { name: road.name, curve, m, path: pathOf(m), mouths, gaps, bridge };
 }
 
 // What a card with junction_1… fields of its own says when the road meets a junction it doesn't name.

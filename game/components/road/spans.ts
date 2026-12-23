@@ -1,6 +1,6 @@
 // How a road is cut into spans between its bridges and junctions.
 // A helper, not a component file.
-import { SHORTEST } from "../../systems/curves";
+import { SHORTEST, spanCuts } from "../../systems/curves";
 
 export const EASE_INTERVAL = 1;
 // How far a natural road's embankment runs on in under a bridge at each end, sinking by its depth + 2 m
@@ -15,13 +15,15 @@ export const ABUT_BELOW = 0.15;
 // metres. Where the ground is higher the extra bank is hidden in it.
 export const FILL_DEPTH = 6;
 export const FILL_RUN = 80;
-// Where the spans start and end, in metres along: about `aim` apart, every one a whole number of
-// `repeat` from the start of its stretch. The bridge (rounded out to the repeat) is one span, and the
+// Where the spans of a road (measured, `m`) start and end, in metres along: about `aim` apart, each at a point of its
+// curve (`spanCuts`), so that moving one point leaves the joints further on where they are; where no point is near, a
+// whole number of `repeat` from the last joint. The bridge (rounded out to the repeat) is one span, and the
 // gaps where the road passes through a junction are left empty, so a joint never lands in a junction.
 // A stretch of road too short to be a piece beside the bridge is the bridge's; between two junctions, or at the road's
 // end, it stays one, since nothing else can fill it.
 // Answers the stretches as { d0, d1, kind }, kind "road", "bridge" or "gap".
-export function piecesOf(total, aim, repeat, bridge, gaps) {
+export function piecesOf(m, aim, repeat, bridge, gaps) {
+  const total = m.total;
   const step = Math.max(repeat, Math.round(aim / repeat) * repeat);
   const special = [];
   for (const g of gaps) special.push({ d0: Math.max(0, g[0]), d1: Math.min(total, g[1]), kind: "gap" });
@@ -45,9 +47,8 @@ export function piecesOf(total, aim, repeat, bridge, gaps) {
   const pieces = [];
   const road = (a, b) => {
     if (b - a < 0.05) return;
-    let d = a;
-    while (b - d > step * 1.5) { pieces.push({ d0: d, d1: d + step, kind: "road" }); d += step; }
-    pieces.push({ d0: d, d1: b, kind: "road" });
+    const cuts = spanCuts(m, a, b, step);
+    for (let k = 1; k < cuts.length; k++) pieces.push({ d0: cuts[k - 1], d1: cuts[k], kind: "road" });
   };
   let at = 0;
   for (const s of merged) {

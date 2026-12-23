@@ -1,17 +1,9 @@
 // Fitting a road's bed, banks and clears to the ground under it, read from its Height Map.
 // A helper, not a component file.
-import { STEPS, add, bezier, fine, len, scaled, sub } from "../../systems/curves";
+import { STEPS, add, bezier, cross, len, lowsAlong, scaled, sub, uprightOf } from "../../systems/curves";
 import { easeAt, leaning } from "./junction_table";
 import { lean } from "./layers";
 import { CUT_BELOW, CUT_SLOPE, bedReach, bedTop, bothSides } from "./sections";
-
-// Up across a path heading `along` (a unit vector), as Playweft's frames take it (pw_components
-// `upright`): +Y laid square to it, or +X where it runs straight up.
-function uprightOf(along) {
-  const unit = (v) => { const l = Math.hypot(...v); return l > 0 ? v.map((x) => x / l) : null; };
-  return unit([-along[0] * along[1], 1 - along[1] * along[1], -along[2] * along[1]])
-    || unit([1 - along[0] * along[0], -along[1] * along[0], -along[2] * along[0]]) || [0, 1, 0];
-}
 
 // The frame an Upright Sweep stands its section in at each of a curve's `points` (no tilt): along the
 // curve's heading there, up as near the world's up as that allows, right across. The heading is the point's
@@ -34,8 +26,7 @@ export function pointFrames(points) {
     if (!h) h = [1, 0, 0];
     const along = scaled(h, 1 / len(h));
     const up = uprightOf(along);
-    const right = [along[1] * up[2] - along[2] * up[1], along[2] * up[0] - along[0] * up[2], along[0] * up[1] - along[1] * up[0]];
-    return { position: q.position, along, up, right };
+    return { position: q.position, along, up, right: cross(along, up) };
   });
 }
 
@@ -192,16 +183,17 @@ function groundAcross(ground, frames, offsetsAt) {
   const n = at.length / frames.length;
   return frames.map((fr, i) => at.slice(i * n, (i + 1) * n).map((g) => (g ? g.height - fr.position[1] : null)));
 }
-// How deep a span's bed goes: its skirt below the lowest ground under its edges, in half metres.
-export function bedBottom(ground, points, p, f) {
+// How deep a bed goes at each point of a stretch of road: its skirt below the lowest ground under its edges there and at
+// the points beside it (`lowsAlong`; round a `ring` of road the last point's neighbour is the first), in half metres.
+export function bedBottoms(ground, points, p, f, ring) {
   const X = bedReach(p, f);
-  return skirtBottom(ground, points, () => [-X, -X / 2, 0, X / 2, X], f);
+  const lows = groundAcross(ground, pointFrames(points), () => [-X, -X / 2, 0, X / 2, X]).map((row) => skirtUnder(row, f));
+  return lowsAlong(lows, ring);
 }
-// The same under any run of points, the ground looked at `offsetsAt(i)` metres across each.
+const skirtUnder = (heights, f) => Math.floor((Math.min(-0.3, ...heights.filter((h) => h !== null)) - f.skirt) * 2) / 2;
+// One such bottom under a whole run of points, the ground looked at `offsetsAt(i)` metres across each.
 export function skirtBottom(ground, points, offsetsAt, f) {
-  const rows = groundAcross(ground, pointFrames(points), offsetsAt);
-  const low = Math.min(-0.3, ...rows.flat().filter((h) => h !== null));
-  return Math.floor((low - f.skirt) * 2) / 2;
+  return skirtUnder(groundAcross(ground, pointFrames(points), offsetsAt).flat(), f);
 }
 // The clearance over a stretch: each point's own section, under the bed's top by CUT_BELOW, then one side from the
 // bed's rim up to half a metre over the ground there, reaching out 1:CUT_SLOPE of the height

@@ -1,6 +1,6 @@
 // How a road is cut into pieces (systems/curves.ts): wherever a cut lands beside one of the author's points, no
 // piece starts or ends on two points nearly at one place, none folds, and pieces that meet share one point exactly.
-import { SHORTEST, apart, bezier, carriesOn, cutsOf, measure, opening, piece, roundStep, stepped, stretchesOf, taperPaint } from "../systems/curves";
+import { SHORTEST, apart, bezier, carriesOn, cutsOf, lowsAlong, measure, opening, pathOf, piece, roundStep, spanCuts, stepped, stretchesOf, taperPaint, within } from "../systems/curves";
 
 const minus = (a, b) => a.map((v, i) => v - b[i]);
 const far = (a, b) => Math.hypot(...minus(a, b));
@@ -244,4 +244,98 @@ test("a closed road with a junction runs on through the place where it meets its
   // Something at that very place breaks it there: a junction's mouth, or a bridge.
   expect(stretchesOf([...run(12, 200, 388)], 400, true)).toEqual([{ of: [0, 1], ring: false }]);
   expect(stretchesOf([{ d0: 0, d1: 30, kind: "bridge" }, ...run(30, 200, 400)], 400, true, road)).toEqual([{ of: [1, 2], ring: false }]);
+});
+
+// A long road through hills, a point about every 10 m, some of it bending, and the same with one point put up.
+const HILLS = { closed: false, points: [...Array(120).keys()].map((i) => {
+  const a = Math.sin(i / 9) * 0.8, way = [Math.cos(a) * 3.3, Math.cos(i / 7) * 0.2, Math.sin(a) * 3.3].map(round);
+  return { position: [i * 9.713, 50 + Math.sin(i / 7) * 4, Math.sin(i / 11) * 40].map(round), handle_in: way.map((v) => -v), handle_out: way };
+}) };
+const RAISED = 20;
+const raisedBy = (h) => ({ ...HILLS, points: HILLS.points.map((q, i) => (i === RAISED ? { ...q, position: [q.position[0], q.position[1] + h, q.position[2]] } : q)) });
+/** The road's pieces as its builder cuts them: spans up to a junction's mouth, and on from its other side. */
+function builtPieces(curve) {
+  const r = measure(curve), [[from, to]] = within(pathOf(r), HILLS.points[70].position, 13.37);
+  return [spanCuts(r, 0, from, 96), spanCuts(r, to, r.total, 96)].flatMap((cuts) => cuts.slice(1).map((d, k) => piece(r, cuts[k], d)));
+}
+
+test("putting one point up changes only the piece it is on", () => {
+  const before = builtPieces(HILLS);
+  expect(before.length).toBeGreaterThan(9);
+  for (const h of [0.3, 1, -1]) {
+    const after = builtPieces(raisedBy(h));
+    expect(after.length).toBe(before.length);
+    const changed = before.map((q, k) => k).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
+    const own = before.findIndex((points) => points.some((q) => q.position[0] === HILLS.points[RAISED].position[0]));
+    expect(changed).toEqual([own]);
+    // And on that piece only the point itself: its neighbours keep their places and their handles.
+    expect(before[own].filter((q, i) => JSON.stringify(q) !== JSON.stringify(after[own][i])).length).toBe(1);
+  }
+});
+
+test("a road is cut at its own points, which all pieces share, and never far from the length asked for", () => {
+  const r = measure(HILLS), cuts = spanCuts(r, 0, r.total, 96);
+  for (let k = 1; k + 1 < cuts.length; k++) {
+    expect(Math.min(...HILLS.points.map((q) => far(q.position, pathOf(r).at(cuts[k]).position)))).toBeLessThan(1e-6);
+    expect(Math.abs(cuts[k] - cuts[k - 1] - 96)).toBeLessThan(24.001);
+  }
+  // With no point near, a straight of one long part is cut where asked.
+  const straight = measure({ points: [{ position: [0, 0, 0], handle_in: [0, 0, 0], handle_out: [100, 0, 0] }, { position: [300, 0, 0], handle_in: [-100, 0, 0], handle_out: [0, 0, 0] }] });
+  expect(spanCuts(straight, 0, 300, 100)).toEqual([0, 100, 200, 300]);
+});
+
+test("a road is not cut where its curve turns, however little", () => {
+  // Straight on but for the point at 100 m, where it turns by `a`: a cut asked for at 98 m goes there only when it doesn't.
+  const bent = (a) => measure({ points: [
+    { position: [0, 0, 0], handle_in: [0, 0, 0], handle_out: [33, 0, 0] },
+    { position: [100, 0, 0], handle_in: [-33, 0, 0], handle_out: [33 * Math.cos(a), 0, 33 * Math.sin(a)] },
+    { position: [200, 0, 0], handle_in: [-33, 0, 0], handle_out: [0, 0, 0] },
+  ] });
+  expect(spanCuts(bent(0), 0, 200, 98)[1]).toBeCloseTo(100, 6);
+  for (const a of [0.005, 0.3]) expect(spanCuts(bent(a), 0, 200, 98)[1]).toBe(98);
+});
+
+test("a measured road is as far along as asked where its curve speeds up, and goes round when it is closed", () => {
+  // A straight line drawn by uneven handles, so equal steps of the curve are far from equal lengths.
+  const uneven = pathOf(measure({ points: [{ position: [0, 0, 0], handle_in: [0, 0, 0], handle_out: [5, 0, 0] }, { position: [100, 0, 0], handle_in: [-60, 0, 0], handle_out: [0, 0, 0] }] }));
+  for (let d = 0.35; d < 100; d += 0.35) expect(Math.abs(uneven.at(d).position[0] - d)).toBeLessThan(0.003);
+  const ring = pathOf(measure({ ...HILLS, closed: true }));
+  expect(ring.length).toBeGreaterThan(pathOf(measure(HILLS)).length + 100);
+  for (const d of [5, 321]) {
+    expect(far(ring.at(ring.length + d).position, ring.at(d).position)).toBeLessThan(1e-6);
+    expect(far(ring.at(d - ring.length).position, ring.at(d).position)).toBeLessThan(1e-6);
+  }
+});
+
+test("what one place along a road needs under it deepens only that place and those beside it", () => {
+  const flat = Array(9).fill(-1.5), dip = flat.map((v, i) => (i === 4 ? -3 : v));
+  expect(lowsAlong(flat)).toEqual(flat);
+  expect(lowsAlong(dip)).toEqual([-1.5, -1.5, -1.5, -3, -3, -3, -1.5, -1.5, -1.5]);
+  // Round a ring the first point and the last are one place, as deep from both sides.
+  const seam = flat.map((v, i) => (i === 7 ? -3 : v));
+  expect(lowsAlong(seam, true)).toEqual([-3, -1.5, -1.5, -1.5, -1.5, -1.5, -3, -3, -3]);
+  expect(lowsAlong(seam)[0]).toBe(-1.5);
+  expect(lowsAlong([-2])).toEqual([-2]);
+  expect(lowsAlong([])).toEqual([]);
+});
+
+test("a measured road answers places along it at the distance asked for, square to the way it heads", () => {
+  const r = measure(HILLS), path = pathOf(r);
+  let run = 0, last = path.at(100).position;
+  for (let d = 100.05; d < 140.001; d += 0.05) { const p = path.at(d).position; run += far(p, last); last = p; }
+  expect(Math.abs(run - 40)).toBeLessThan(0.01);
+  const f = path.at(123.4), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  for (const [a, b] of [[f.along, f.up], [f.along, f.right], [f.up, f.right]]) expect(Math.abs(dot(a, b))).toBeLessThan(1e-9);
+  expect(far(path.offset(123.4, 3, 0), f.position)).toBeCloseTo(3, 6);
+  expect(path.at(-5).position).toEqual(HILLS.points[0].position);
+  expect(path.at(r.total + 5).position).toEqual(HILLS.points[119].position);
+});
+
+test("a cut worked out again a hair off is written as the same numbers", () => {
+  const r = measure(HILLS);
+  for (let k = 30; k < 60; k++) {
+    // Midway between two points, where nothing asks for more decimals than a joint takes.
+    const d = (r.lengths[k * 32 - 1] + r.lengths[(k + 1) * 32 - 1]) / 2;
+    expect(piece(r, d + 1e-7, d + 50)[0]).toEqual(piece(r, d, d + 50)[0]);
+  }
 });

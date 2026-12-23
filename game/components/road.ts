@@ -1,7 +1,7 @@
 import { followedFields, roadAsBuilt } from "./road/as_built";
-import { carriesOn, finer, piece, roundStep, stretchesOf } from "../systems/curves";
+import { carriesOn, finer, lowsAlong, piece, roundStep, stretchesOf } from "../systems/curves";
 import { buildFill } from "./road/fill";
-import { REACH_EVERY, bedBottom, clearSections, fitBanks, groundOf, pointFrames } from "./road/ground_fit";
+import { REACH_EVERY, bedBottoms, clearSections, fitBanks, groundOf, pointFrames } from "./road/ground_fit";
 import { buildJunction } from "./road/junction";
 import { easeAt, leaning } from "./road/junction_table";
 import { inLayers } from "./road/layers";
@@ -14,7 +14,7 @@ import { ABUTMENT, ABUT_BELOW, EASE_INTERVAL, FILL_DEPTH, FILL_RUN, piecesOf } f
 
 pw.defineComponent("road", {
   profile: pw.oneOf("two-lane", "back lane", "slip road", "freeway", { doc: "The road's cross-section and markings." }),
-  span: pw.float(0, { unit: "m", range: [0, 2000], doc: "How long each span is aimed at; 0 takes the profile's. A span is always a whole number of dash periods." }),
+  span: pw.float(0, { unit: "m", range: [0, 2000], doc: "How long each span is aimed at; 0 takes the profile's. It ends at the curve point nearest that." }),
   ground: pw.object({ doc: "The ground object (the Height Map's group) whose road_fill lays the ground level between this road and the roads beside it." }),
   bridge_from: pw.float(0, { unit: "m", group: "Bridge", doc: "Where a bridge starts, in metres along the curve; 0 for no bridge." }),
   bridge_to: pw.float(0, { unit: "m", group: "Bridge", doc: "Where the bridge ends, in metres along the curve." }),
@@ -55,7 +55,7 @@ pw.defineComponent("road", {
     const cutting = !!(object.refs && object.refs.terrain);
     // Roads, take two: a formation kind over a Height Map builds a bed and a clearance instead of fitted banks.
     const form = reach ? formationOf(road) : null;
-    let pieces = piecesOf(m.total, road.span > 0 ? road.span : p.span, rep, bridge, gaps).filter((q) => q.kind !== "gap");
+    let pieces = piecesOf(m, road.span > 0 ? road.span : p.span, rep, bridge, gaps).filter((q) => q.kind !== "gap");
     const natural = isNatural(road);
     // A natural road eases its crossfall to level over EASE metres before each junction mouth, so its
     // deck meets the junction's flat pad with no kink: those last metres are spans of their own whose
@@ -128,6 +128,17 @@ pw.defineComponent("road", {
     // on through the place where the road meets itself, whose two ends are one point, exactly.
     const stretches = stretchesOf(pieces, m.total, loop, (q) => q.kind !== "bridge");
     if (count && carriesOn(pieces[count - 1], pieces[0], m.total, loop)) spanPoints[count - 1][spanPoints[count - 1].length - 1].position = spanPoints[0][0].position;
+    // A stretch's spans as one line of points, a joint's once: the span before's last point, heading on as the next
+    // one's first does. of[j][i] is the place in it of point i of the stretch's span j.
+    const oneLine = (spans) => {
+      const all = [], of = [];
+      for (const k of spans) of.push(spanPoints[k].map((q, i) => {
+        if (i === 0 && all.length) all[all.length - 1] = { ...all[all.length - 1], handle_out: q.handle_out };
+        else all.push(q);
+        return all.length - 1;
+      }));
+      return { all, of };
+    };
     // Over a Height Map every point of an unbroken stretch of road (spans joined end to end, between
     // junctions and bridges) carries its own section, its banks reaching the ground: a point without one
     // would take the Sweep's shared outline (the first point's) rather than ease between its neighbours.
@@ -135,27 +146,15 @@ pw.defineComponent("road", {
     // at once, so the two spans meeting at a joint carry the same banks there, over a bottom no higher than
     // either span's. Off the map a bank is as deep as it is with no Height Map (deepAt near a bridge).
     const fitStretch = ({ of: spans, ring }) => {
-      const all = [], levels = [], along = [], of = [];       // of[j][i]: the frame of span spans[j]'s point i
+      const { all, of } = oneLine(spans), levels = all.map(() => false), along = [];
       for (const k of spans) {
-        const pts = spanPoints[k], { d0, d1, levelStart, levelEnd } = pieces[k], idx = [];
+        const pts = spanPoints[k], { d0, d1, levelStart, levelEnd } = pieces[k], idx = of[spans.indexOf(k)];
         let d = d0;
         pts.forEach((q, i) => {
           if (i > 0) d += Math.hypot(q.position[0] - pts[i - 1].position[0], q.position[2] - pts[i - 1].position[2]);
-          const lvl = natural && EASE_LOFT && ((i === 0 && levelStart) || (i === pts.length - 1 && levelEnd));
-          if (i === 0 && of.length) {
-            // The joint: the span before's last point, heading on as this span's first does.
-            const f = all.length - 1;
-            all[f] = { position: all[f].position, handle_in: all[f].handle_in, handle_out: q.handle_out };
-            levels[f] = levels[f] || lvl;
-            idx.push(f);
-            return;
-          }
-          idx.push(all.length);
-          all.push(q);
-          levels.push(lvl);
-          along.push(Math.min(d, d1));
+          if (natural && EASE_LOFT && ((i === 0 && levelStart) || (i === pts.length - 1 && levelEnd))) levels[idx[i]] = true;
+          if (along.length === idx[i]) along.push(Math.min(d, d1));
         });
-        of.push(idx);
       }
       const t0 = tailAt(pieces[spans[0]].d0), t1 = tailAt(pieces[spans[spans.length - 1]].d1), end = all.length - 1;
       const { deep, lows } = fitBanks(reach, pointFrames(all), roadBanks(p, natural, levels), natural ? p.natural.depth : p.depth, false, {
@@ -165,26 +164,31 @@ pw.defineComponent("road", {
       });
       // Round a closed road with no gap the first section and the last are one place: both take the deeper banks.
       if (ring) deep[0] = deep[end] = deep[0].map((t, b) => Math.max(t, deep[end][b]));
-      // One bottom per span, the lowest under any of its sections; at a joint, the lower of the two spans'.
-      const spanLow = of.map((idx) => Math.min(...idx.map((f) => lows[f])));
-      const beside = (j) => spanLow[ring ? (j + of.length) % of.length : j] ?? Infinity;
-      const bottomAt = (j, i) => Math.min(spanLow[j], i === 0 ? beside(j - 1) : Infinity, i === of[j].length - 1 ? beside(j + 1) : Infinity);
+      // Each section's bottom is the lowest under it and the sections beside it, so what one point of the road needs
+      // changes nothing further along; the two spans at a joint share its section there, bottom and all.
+      const bottoms = lowsAlong(lows, ring);
       of.forEach((idx, j) => {
         const pts = spanPoints[spans[j]], { levelStart, levelEnd } = pieces[spans[j]];
         idx.forEach((f, i) => {
           const lvl = natural && EASE_LOFT && ((i === 0 && levelStart) || (i === pts.length - 1 && levelEnd));
-          pts[i].section = roadSection(p, natural, lvl, { left: deep[f][0], right: deep[f][1], bottom: bottomAt(j, i) }).outline;
+          pts[i].section = roadSection(p, natural, lvl, { left: deep[f][0], right: deep[f][1], bottom: bottoms[f] }).outline;
         });
       });
       // An abutment tail at either end takes that end's banks: at least its own (atLeast), and fitted with its toes
       // further along the tail (with), so they are buried there too.
-      if (t0) t0.section = naturalSection(p, true, undefined, { left: deep[0][0], right: deep[0][1], bottom: Math.min(t0.low, bottomAt(0, 0)) });
-      if (t1) t1.section = naturalSection(p, true, undefined, { left: deep[end][0], right: deep[end][1], bottom: Math.min(t1.low, bottomAt(of.length - 1, of[of.length - 1].length - 1)) });
+      if (t0) t0.section = naturalSection(p, true, undefined, { left: deep[0][0], right: deep[0][1], bottom: Math.min(t0.low, bottoms[0]) });
+      if (t1) t1.section = naturalSection(p, true, undefined, { left: deep[end][0], right: deep[end][1], bottom: Math.min(t1.low, bottoms[end]) });
     };
     if (reach && !form) {
       stretches.forEach(fitStretch);
       // A tail with no road meeting it (a bridge at the curve's end) keeps its own fit.
       for (const t of tails) if (!t.section) t.section = naturalSection(p, true, undefined, { left: t.deep[0], right: t.deep[1], bottom: t.low });
+    }
+    // How deep a bed goes at each point of each of its spans: fitted a stretch at a time, so spans that meet are as deep there.
+    const bottoms = [];
+    if (form) for (const { of: spans, ring } of stretches) {
+      const { all, of } = oneLine(spans), lows = bedBottoms(reach, all, p, form, ring);
+      spans.forEach((k, j) => { bottoms[k] = of[j].map((f) => lows[f]); });
     }
     const name = (k) => "span " + (k + 1);
     const out = [];
@@ -219,14 +223,16 @@ pw.defineComponent("road", {
       // Over a Height Map every point of a road span carries its own section already (fitStretch), of the
       // fitted shape, whose bands (and so faces) are numbered as its own.
       const bed = form && !isBridge, fitted = reach && !isBridge && !bed;
-      const bottom = bed ? bedBottom(reach, points, p, form) : 0;
-      const { outline, faces } = bed ? bedSection(p, form, false, bottom) : fitted ? roadSection(p, natural, false, { left: 0, right: 0, bottom: Infinity })
+      const { outline, faces } = bed ? bedSection(p, form, false, bottoms[k][0]) : fitted ? roadSection(p, natural, false, { left: 0, right: 0, bottom: Infinity })
         : natural && !isBridge ? naturalSection(p, false) : section(p, isBridge);
       const deepSpan = natural && !isBridge && bridgeEnds.some((b) => b > d0 - FILL_RUN && b < d1 + FILL_RUN);
       if (bed) {
-        // The bed eases level before a junction or a bridge as the deck did: the end's own section.
-        if (EASE_LOFT && levelStart) points[0].section = bedSection(p, form, true, bottom).outline;
-        if (EASE_LOFT && levelEnd) points[points.length - 1].section = bedSection(p, form, true, bottom).outline;
+        // A point where the bed goes deeper or less deep than the shared outline does has a section of its own. So have its
+        // ends before a junction or a bridge: the bed eases level there as the deck did.
+        points.forEach((q, i) => {
+          const lvl = EASE_LOFT && ((i === 0 && levelStart) || (i === points.length - 1 && levelEnd));
+          if (lvl || bottoms[k][i] !== bottoms[k][0]) q.section = bedSection(p, form, !!lvl, bottoms[k][i]).outline;
+        });
       } else if (!fitted && deepSpan) {
         // Every point carries its own section (a loft), by its distance along: the chord length from d0, and at the
         // last the span's own end, so that the span it meets there is as deep (chords fall short round a bend).
@@ -245,7 +251,7 @@ pw.defineComponent("road", {
       if (!isBridge && tables.length) {
         const eased = pointFrames(points).map((f) => easeAt(tables, f));
         if (eased.some((q) => q.level > 0)) points.forEach((q, i) => {
-          if (bed && !(q.section && eased[i].level === 0)) q.section = bedSection(p, form, eased[i].level, bottom).outline;
+          if (bed && !(q.section && eased[i].level === 0)) q.section = bedSection(p, form, eased[i].level, bottoms[k][i]).outline;
           q.section = leaning(q.section || outline, eased[i].lean);
         });
       }

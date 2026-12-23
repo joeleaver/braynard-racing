@@ -141,3 +141,5 @@ export function songAt(station, n) {
   if (round > 0 && shuffled(station, round - 1)[count - 1] === order[0]) [order[0], order[1]] = [order[1], order[0]];
   return order[n % count];
 }
+/** The race song's own bus on the county's roads, so only who is racing hears it (systems/music.ts). */
+export const RACERS_BUS = "Racers";

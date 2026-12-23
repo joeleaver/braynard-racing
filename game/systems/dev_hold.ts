@@ -12,10 +12,11 @@ const human = K.property("human");
 const speed = K.property("speed");
 const reset = ["boost", "driftDir", "charge", "held", "penalty", "rolledFor"].map((n) => K.property(n));
 const player = pw.field("controls", "player");
+const inMenu = pw.field("kart", "inMenu");
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
 
-/** How high above the ground a sent kart is dropped, so its wheels settle onto it. */
+/** How high above the ground a sent kart is dropped, so its wheels settle onto it, if the order doesn't say (`lift`). */
 const LIFT = 0.6;
 /** How far in front of the kart a spawned blueprint stands, in metres. */
 const AHEAD = 7;
@@ -43,6 +44,7 @@ pw.registerSystem("dev hold", { includeComponents: ["kart", "controls", "rigid_b
   for (const kart of objects) {
     const seat = kart.get(player);
     if (seat === 0) continue;
+    kart.set(inMenu, dev.inMenu.has(seat) ? 1 : 0);
     if (dev.holding.has(seat) && kart.get(human) === seat) {
       kart.set(ask.steerAsk, 0);
       kart.set(ask.gasAsk, 0);
@@ -72,7 +74,7 @@ pw.registerSystem("dev hold", { includeComponents: ["kart", "controls", "rigid_b
     // Onto whatever is under the spot (a free camera's spot is usually in the air).
     const hit = physics.ray([to[0], to[1] + (send.drop ? 0 : 2), to[2]], [0, -1, 0], send.drop ? 500 : 10, { exclude: kart });
     const y = hit !== null ? hit.point[1] : to[1];
-    kart.rigidBody.teleport([to[0], y + LIFT, to[2]]);
+    kart.rigidBody.teleport([to[0], y + (send.lift ?? LIFT), to[2]]);
     kart.rigidBody.velocity = [0, 0, 0];
     kart.rigidBody.angularVelocity = [0, 0, 0];
     kart.set(rotation, pw.axisAngle([0, 1, 0], heading));

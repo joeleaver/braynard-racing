@@ -6,27 +6,42 @@
 // Runs in `act`, after the menus and before systems/dev_hold.ts, which holds the karts.
 import { race, dev, seats, ROAM } from "./state";
 import { drivenKart } from "./players";
+import { recordOn } from "../data/save";
+import { courseAt, courseNumber } from "../data/courses";
 
 /** Below this speed a kart counts as stopped, in metres a second. */
 const STOPPED = 1;
 /** How long a kart stands still before the board opens, in seconds. */
 const SETTLE = 0.3;
+/** The kind of a Pull Up card that is a race-start area. */
+export const START_AREA = 6;
 
 const P = pw.component("pull_up");
 const pName = P.text("name");
 const pKind = P.property("kind");
+const pCourse = P.text("course");
 const pRadius = P.property("radius");
 const position = pw.vec3("transform", "position");
 // This tick's places, for the seats below.
 const places = [];
+/** Start areas already reported for naming a course there isn't (data/courses.ts). */
+const unknown = new Set();
 
 pw.registerSystem("pull-up places", { includeComponents: ["pull_up"] }, ({ objects }) => {
   places.length = 0;
-  for (const o of objects) places.push({ name: o.get(pName) ?? "", kind: o.get(pKind), radius: o.get(pRadius), at: o.get(position) });
+  for (const o of objects) {
+    const id = o.get(pCourse) ?? "";
+    const name = o.get(pName) ?? "";
+    if (o.get(pKind) === START_AREA && courseNumber(id) === 0 && !unknown.has(name)) {
+      unknown.add(name);
+      console.error(`The race-start area "${name}" is for the course "${id}", which data/courses.ts doesn't have.`);
+    }
+    places.push({ name, kind: o.get(pKind), radius: o.get(pRadius), course: courseNumber(id), at: o.get(position) });
+  }
 });
 
 const S = pw.component("seat");
-const f = Object.fromEntries(["placeNear", "placeOpen", "placeKind", "placeStill", "placeDone", "menuOpen", "devOpen", "gateDone"].map((n) => [n, S.property(n)]));
+const f = Object.fromEntries(["placeNear", "placeOpen", "placeKind", "placeStill", "placeDone", "placeCourse", "placeMedal", "placeBest", "raceCourse", "menuOpen", "devOpen", "gateDone"].map((n) => [n, S.property(n)]));
 const placeName = S.text("placeName");
 const player = pw.field("controls", "player");
 const speed = pw.field("kart", "speed");
@@ -37,7 +52,7 @@ pw.registerSystem("pull-ups", { includeComponents: ["seat", "controls"], events:
     const n = seat.get(player);
     const kart = drivenKart(seat);
     const here = seats.get(n)?.here ?? false;
-    if (race.phase !== ROAM || !here || kart === null || !kart.exists || !kart.active) {
+    if (race.phase !== ROAM || !here || kart === null || !kart.exists || !kart.active || seat.get(f.raceCourse) > 0) {
       for (const k of ["placeNear", "placeOpen", "placeStill", "placeDone"]) seat.set(f[k], 0);
       continue;
     }
@@ -59,6 +74,12 @@ pw.registerSystem("pull-ups", { includeComponents: ["seat", "controls"], events:
     if ((seat.get(placeName) ?? "") !== near.name) seat.set(placeName, near.name);
     seat.set(f.placeKind, near.kind);
     seat.set(f.placeNear, 1);
+    seat.set(f.placeCourse, near.course);
+    if (near.course > 0) {
+      const { medal, best } = recordOn(n, courseAt(near.course));
+      seat.set(f.placeMedal, medal);
+      seat.set(f.placeBest, best);
+    }
 
     for (const e of events) if (e.seat === n && e.what === "leave") {
       seat.set(f.placeOpen, 0);

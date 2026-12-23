@@ -4,12 +4,15 @@
 // - The field, right: the whole race as a straight line, start at the bottom and finish at the top, with
 //   every racer's head placed by how far through the race they are (yours ringed gold, other players'
 //   blue). It needs no map, so it works on any course.
+// - On a course over the county's roads: its name before the countdown, the next turn under the compass
+//   strip, and, for a point-to-point one, its checkpoints where the lap goes.
 // - The countdown in the middle, then nothing there but short notices (flipped, finished).
 // Sparks and boosts show at the kart in the world, not here. Speed is off.
 // The numerals are drawn with CSS (data/hud.ts).
 import { box, label, image, styles } from "@pw/ui";
 import { RACERS } from "../data/racers";
-import { numerals, ordinal, NUMERAL_CSS } from "../data/hud";
+import { courseAt, lapsOf } from "../data/courses";
+import { far, numerals, ordinal, turnArrow, NUMERAL_CSS } from "../data/hud";
 
 const display = pw.font("Lilita One");
 styles(`
@@ -32,12 +35,13 @@ ${NUMERAL_CSS}
 .hudmid { position: absolute; left: 0; right: 0; top: 34%; display: flex; flex-direction: column; align-items: center; }
 .hudpill { display: flex; flex-direction: row; align-items: center; gap: 10px; padding: 10px 22px; border-radius: 999px; background: linear-gradient(180deg, #243027E6, #0E1510E6); box-shadow: inset 0 0 0 2px #FFFFFF33, 0 5px 0 #0007; font-size: 22px; color: #FFF8E7; }
 .hudpill.red { background: linear-gradient(180deg, #F0604A, #B82A1E); box-shadow: inset 0 0 0 2px #FFB8A8, 0 5px 0 #5A140A; }
+.hudturn { position: absolute; left: 0; right: 0; top: 94px; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 14px; }
 .hudbottom { position: absolute; left: 0; right: 0; bottom: 120px; display: flex; justify-content: center; }
 `);
 
 const K = pw.component("kart");
-const [laps, progress, finished, place, clockOf, startDelay, phase, racerOf, human, penalty] =
-  ["laps", "progress", "finished", "place", "clock", "startDelay", "phase", "racer", "human", "penalty"].map((n) => K.property(n));
+const [laps, progress, finished, place, clockOf, startDelay, phase, racerOf, human, penalty, courseOf, checks, turn, turnIn, lost, inMenu] =
+  ["laps", "progress", "finished", "place", "clock", "startDelay", "phase", "racer", "human", "penalty", "course", "checks", "turn", "turnIn", "lost", "inMenu"].map((n) => K.property(n));
 const heads = RACERS.map((r) => pw.image(`${r.name} headshot`));
 const draw = numerals();
 const BAR_X = 30;
@@ -54,7 +58,9 @@ function flag() {
  */
 function raceBar(karts, me) {
   const total = Math.max(1, karts[0]?.get(laps) ?? 1);
-  const ticks = [...Array(total - 1).keys()].map((i) => box({ class: "barlap", style: `top: ${(1 - (i + 1) / total) * 100}%` }, []));
+  const course = courseAt(karts[0]?.get(courseOf) ?? 0);
+  const marks = lapsOf(course) !== null ? [...Array(total - 1).keys()].map((i) => (i + 1) / total) : course.checkpoints.map((c) => (c - course.start) / (course.finish - course.start));
+  const ticks = marks.map((at) => box({ class: "barlap", style: `top: ${(1 - at) * 100}%` }, []));
   const placed = karts.map((k) => {
     const done = Math.max(0, Math.min(1, k.get(progress) / total));
     // Neighbours nudge left and right so heads in a bunch stay visible; yours stays on the line.
@@ -70,9 +76,13 @@ function raceBar(karts, me) {
 }
 
 pw.screen("race", { includeComponents: [K], anchor: "fill" }, ({ seat, objects }) => {
-  if (objects.length === 0 || objects[0].get(phase) !== 1) return [];
-  const field = raceBar([...objects], seat.player);
+  // The karts in the same race as yours: the track's, or the ones on your course (the rest are roaming).
   const kart = seat.objects[0];
+  if (kart?.get(inMenu) === 1) return [];
+  const on = kart?.get(courseOf) ?? 0;
+  const racing = objects.filter((k) => k.get(phase) === 1 && k.get(courseOf) === on);
+  if (racing.length === 0 || (on > 0 && kart.get(phase) !== 1)) return [];
+  const field = raceBar(racing, seat.player);
   if (kart === undefined) {
     return box({ class: "racehud" }, [field, box({ class: "hudbottom" }, [box({ class: "hudpill" }, [label("Race on. You'll race in the next one.")])])]);
   }
@@ -81,13 +91,18 @@ pw.screen("race", { includeComponents: [K], anchor: "fill" }, ({ seat, objects }
   const total = kart.get(laps);
   const done = kart.get(finished) > 0;
   const lap = Math.min(total, Math.max(1, Math.floor(kart.get(progress)) + 1));
-  out.push(box({ class: "hudlap" }, [flag(), draw(`${lap}/${total}`, "cream", 44)]));
+  const course = courseAt(on);
+  const count = lapsOf(course) !== null ? `${lap}/${total}` : `${kart.get(checks)}/${course.checkpoints.length}`;
+  out.push(box({ class: "hudlap" }, [flag(), draw(count, "cream", 44)]));
   if (kart.get(place) > 0) out.push(box({ class: "hudplace" }, [draw(ordinal(kart.get(place)), "gold", 150, 0.42)]));
 
   const toGo = kart.get(startDelay) - kart.get(clockOf);
-  if (toGo > -1) out.push(box({ class: "hudmid" }, [draw(toGo > 0 ? `${Math.ceil(toGo)}` : "Go!", "gold", 190)]));
+  if (course !== undefined && toGo > 3) out.push(box({ class: "hudmid" }, [draw(course.name, "cream", 110)]));
+  else if (toGo > -1) out.push(box({ class: "hudmid" }, [draw(toGo > 0 ? `${Math.ceil(toGo)}` : "Go!", "gold", 190)]));
+  if (kart.get(turn) !== 0 && !done && toGo <= 0) out.push(box({ class: "hudturn" }, [turnArrow(kart.get(turn)), draw(far(kart.get(turnIn)), "gold", 61, 1)]));
   const waiting = kart.get(penalty);
   if (waiting > 0) out.push(box({ class: "hudbottom" }, [box({ class: "hudpill red" }, [label(`Flipped! Back on the road in ${Math.ceil(waiting)}`)])]));
+  else if (kart.get(lost) > 0.4) out.push(box({ class: "hudbottom" }, [box({ class: "hudpill red" }, [label("Off the course! Back to the road")])]));
   else if (done) out.push(box({ class: "hudbottom" }, [box({ class: "hudpill" }, [label("Finished! Waiting for the others")])]));
   return box({ class: "racehud" }, out);
 });

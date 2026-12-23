@@ -285,6 +285,45 @@ def course_board(name, h=1.0):
     return img
 
 
+def race_banner(words, w=16.2, h=1.3):
+    """The banner of a race's start or finish arch: white Lilita One on event red, chequered at both ends."""
+    img, d = canvas(w, h, EVENT_RED + (255,))
+    n = 4                                      # squares down
+    s = h / n
+    for side in (0, 1):
+        for i in range(10):
+            for j in range(n):
+                x = i * s if side == 0 else w - (i + 1) * s
+                d.rectangle((m(x), m(j * s), m(x + s), m((j + 1) * s)), fill=WHITE if (i + j) % 2 == 0 else INK)
+    text_at(d, (w / 2, h / 2 + 0.02), words, font("lilita", 0.74), WHITE, anchor="mm")
+    return img
+
+
+def race_board(name, w=5.4, h=1.9):
+    """The board in a race's start area: hay yellow like a course sign, "Race start" on a red strip over the name."""
+    img, d = canvas(w, h)
+    rounded_board(d, w, h, HAY, WHITE, 0.07, 0.08, 0.2)
+    d.rounded_rectangle((m(0.24), m(0.24), m(w - 0.24), m(0.8)), radius=m(0.1), fill=EVENT_RED)
+    text_at(d, (w / 2, 0.53), "Race start", font("lilita", 0.3), WHITE, anchor="mm")
+    cap = 0.5
+    while width_m(name, font("lilita", cap)) > w - 0.7:
+        cap -= 0.02
+    text_at(d, (w / 2, 1.27), name, font("lilita", cap), EVENT_RED, anchor="mm")
+    return img
+
+
+def race_arrows(left, w=3.6, h=0.9):
+    """The board across a race's turn: four ink chevrons on hay yellow, pointing the way the course goes."""
+    img, d = canvas(w, h)
+    rounded_board(d, w, h, HAY, WHITE, 0.05, 0.05, 0.08)
+    for i in range(4):
+        x, t, r = 0.4 + i * 0.75, 0.3, 0.28   # each one's left edge, its stroke, its reach
+        top, mid, low = 0.17, h / 2, h - 0.17
+        pts = [(x, top), (x + t, top), (x + t + r, mid), (x + t, low), (x, low), (x + r, mid)]
+        d.polygon([(m(w - px if left else px), m(py)) for px, py in pts], fill=INK)
+    return img
+
+
 def scenic_board(name, h=0.9):
     """A scenic drive's start sign: brown, cream lettering, a viewpoint mark."""
     f = font("lato", 0.26)
@@ -448,7 +487,8 @@ def guide_sign(lines, cap=0.2):
 # ---- faces by key: the road_sign builder names each face it wants by a key ------------------------
 # US (2026-11-22): "yield", "diamond:<pictogram>", "guide:<place>|<distance>|<left|ahead|right>;…".
 # "stop", "give way", "plate:<words>", "warn:<pictogram>", "finger:<place>|<distance>|left|right",
-# "street:<name>", "course:<name>", "scenic:<name>". Its table of baked faces (road_sign.ts, FACES)
+# "street:<name>", "course:<name>", "scenic:<name>". For races on the county's roads: "race banner:<words>",
+# "race start:<course>", "race arrows:<left|right>". Its table of baked faces (road_sign.ts, FACES)
 # holds each key's material and size, which `--table` prints.
 def picto_bend_left(d, side, hgt):
     """The right-hand bend, mirrored."""
@@ -491,6 +531,12 @@ def face_for_key(key):
         return course_board(rest)
     if kind == "scenic":
         return scenic_board(rest)
+    if kind == "race banner":
+        return race_banner(rest)
+    if kind == "race start":
+        return race_board(rest)
+    if kind == "race arrows":
+        return race_arrows(rest == "left")
     raise KeyError(key)
 
 

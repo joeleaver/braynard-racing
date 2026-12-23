@@ -18,7 +18,7 @@ import { race, seats, host, ROAM } from "./state";
 import { STATIONS, RADIO_BUS, GAP, CARD_FOR, soundOf, songAt, stationAt, volumeStep } from "../data/radio";
 
 const S = pw.component("seat");
-const f = Object.fromEntries(["radioStation", "radioSong", "radioTuned", "radioShow", "radioHeld", "menuOpen", "devOpen"].map((n) => [n, S.property(n)]));
+const f = Object.fromEntries(["radioStation", "radioSong", "radioTuned", "radioShow", "radioHeld", "menuOpen", "devOpen", "raceCourse"].map((n) => [n, S.property(n)]));
 const player = pw.field("controls", "player");
 /** The four presses, each with its bit in radioHeld. */
 const PRESSES = [["stationNext", 1], ["stationBack", 2], ["radioUp", 4], ["radioDown", 8]].map(([n, bit]) => [pw.action("drive", n), bit]);
@@ -72,6 +72,7 @@ pw.registerSystem("radio", { phase: "react", includeComponents: ["seat", "contro
   for (const seat of objects) {
     const n = seat.get(player);
     const here = seats.get(n)?.here ?? false;
+    const racing = seat.get(f.raceCourse) > 0;
     if (!here) {
       seat.set(f.radioStation, 0);
       seat.set(f.radioShow, 0);
@@ -84,7 +85,7 @@ pw.registerSystem("radio", { phase: "react", includeComponents: ["seat", "contro
     seat.set(f.radioHeld, held);
     const pressed = held & ~was;
     const show = Math.max(0, seat.get(f.radioShow) - tick);
-    if (here && roaming && pressed !== 0 && seat.get(f.menuOpen) !== 1 && seat.get(f.devOpen) !== 1) {
+    if (here && roaming && !racing && pressed !== 0 && seat.get(f.menuOpen) !== 1 && seat.get(f.devOpen) !== 1) {
       const step = (pressed & 1 ? 1 : 0) - (pressed & 2 ? 1 : 0);
       if (step !== 0) {
         const to = (seat.get(f.radioStation) - 1 + step + STATIONS.length) % STATIONS.length;
@@ -97,7 +98,8 @@ pw.registerSystem("radio", { phase: "react", includeComponents: ["seat", "contro
     } else seat.set(f.radioShow, show);
 
     // Tune them in. An empty seat is tuned to nothing too, so whoever sits there never hears all four.
-    const tuned = here && roaming ? seat.get(f.radioStation) : 0;
+    // Not in a race on the county's roads, which has its own music (systems/music.ts).
+    const tuned = here && roaming && !racing ? seat.get(f.radioStation) : 0;
     if (seat.get(f.radioTuned) !== tuned) {
       pw.volume.set(n, Object.fromEntries(STATIONS.map((s, i) => [s.bus, i + 1 === tuned ? 1 : 0])));
       seat.set(f.radioTuned, tuned);

@@ -10,6 +10,9 @@ const seatKart = pw.object("seat", "kart");
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
 
+/** A kart further than this from where its camera should be, in metres, was put there, not driven. */
+const JUMP = 20;
+
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const closing = (rate, dt) => 1 - Math.exp(-rate * dt);
 
@@ -37,11 +40,12 @@ pw.registerSystem("chase camera", { phase: "react", includeComponents: ["chaseCa
     const at = kart.get(position);
     const nose = pw.rotateVector([0, 0, -1], kart.get(rotation));
     const heading = Math.atan2(-nose[0], -nose[2]);
-    const first = g("placed") === 0;
+    // A kart put somewhere else (onto a race's grid, back on the road) takes the camera with it at once.
+    const was = cam.get(position);
+    const first = g("placed") === 0 || Math.hypot(at[0] - was[0], at[1] - was[1], at[2] - was[2]) > g("distance") + JUMP;
     const yaw = first ? heading : wrap(g("yaw") + wrap(heading - g("yaw")) * closing(g("swing"), dt));
     const back = [Math.sin(yaw) * g("distance"), 0, Math.cos(yaw) * g("distance")];
     const wanted = [at[0] + back[0], at[1] + g("height"), at[2] + back[2]];
-    const was = cam.get(position);
     const k = first ? 1 : closing(g("follow"), dt);
     const eye = [was[0] + (wanted[0] - was[0]) * k, was[1] + (wanted[1] - was[1]) * k, was[2] + (wanted[2] - was[2]) * k];
     cam.set(position, eye);

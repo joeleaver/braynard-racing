@@ -9,8 +9,8 @@
 // lobby: each player drives their own kart (spawned from their racer's base kart while they're here, systems/players.ts), put back at the safe spot their save keeps (systems/save.ts),
 // and the dev menu's tools (systems/dev_seats.ts, world.ts, dev_hold.ts, dev_view.ts) sit alongside. The sky runs
 // its day: the clock, sun, weather and air (systems/world.ts), the cameras' exposure, the moon with its light, the ring and the stars (systems/moon.ts), the clay clouds, the light under cloud, and the rain and snow. After physics: laps and places are counted
-// along the track, the chase cameras follow, each player is shown their own, and the music follows
-// the race, and in free roam the radio plays.
+// along the track, the chase cameras follow, each player is shown their own, the music follows
+// the race, a finish on the county's roads is paid (systems/race_finish.ts), and in free roam the radio plays.
 import "./systems/race_phase";
 import "./systems/roam";
 import "./systems/seats";
@@ -25,6 +25,8 @@ import "./systems/map";
 import "./systems/save";
 import "./systems/menu";
 import "./systems/pull_ups";
+import "./systems/road_race";
+import "./systems/race_dressing";
 import "./systems/settings";
 import "./systems/world";
 import "./systems/exposure";
@@ -47,5 +49,6 @@ import "./systems/views";
 import "./systems/dev_view";
 import "./systems/precipitation";
 import "./systems/music";
+import "./systems/race_finish";
 import "./systems/radio";
 import "./systems/telemetry";

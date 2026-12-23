@@ -110,7 +110,10 @@ pw.registerSystem("menus", { includeComponents: ["seat", "controls"], events: ["
     }
 
     const menuOpen = seat.get(f.menuOpen) === 1;
-    if (menuOpen) dev.holding.add(n);
+    if (menuOpen) {
+      dev.holding.add(n);
+      dev.inMenu.add(n);
+    }
     if (menuOpen && alone) freezing = true;
   }
 

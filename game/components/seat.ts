@@ -10,6 +10,9 @@ pw.defineComponent("seat", {
   placeNear: pw.int(0, { group: "Places", doc: "1 while this player's kart is within a pull-up place's radius (systems/pull_ups.ts)." }),
   placeName: pw.text("", { group: "Places", doc: "That place's name, for the prompt and its board." }),
   placeKind: pw.int(0, { group: "Places", doc: "That place's kind, as on its Pull Up card." }),
+  placeCourse: pw.int(0, { group: "Places", doc: "At a race-start area, the course it offers, counted from 1 in data/courses.ts." }),
+  placeMedal: pw.int(0, { group: "Places", doc: "The best egg this player has on it: 1 bronze, 2 silver, 3 gold, 0 none." }),
+  placeBest: pw.float(0, { group: "Places", unit: "s", doc: "Their best time on it, 0 for none." }),
   placeOpen: pw.int(0, { group: "Places", doc: "1 while its board is open (the kart is held)." }),
   placeStill: pw.float(0, { group: "Places", unit: "s", doc: "How long the kart has stood still there." }),
   placeDone: pw.int(0, { group: "Places", doc: "1 once its board was closed, until the kart leaves the radius." }),
@@ -21,6 +24,15 @@ pw.defineComponent("seat", {
   countdown: pw.float(0, { unit: "s", doc: "Seconds until the race starts once everyone is ready, 0 while not everyone is; copied here for the screens." }),
   phase: pw.int(0, { doc: "The race's phase (0 the lobby, 1 racing, 2 the results), copied here for the screens." }),
   host: pw.int(0, { doc: "The seat that takes everyone back to the lobby after a race, copied here for the screens." }),
+
+  // A race on the county's roads (systems/road_race.ts).
+  raceBlocked: pw.int(0, { group: "Road race", doc: "Why the race of the start area they've stopped at can't start: 0 it can, 1 another race is on, 2 its course can't be raced." }),
+  raceHeard: pw.int(-1, { group: "Road race", doc: "1 while they hear the race song, 0 when not, -1 before that is set (systems/music.ts)." }),
+  raceCourse: pw.int(0, { group: "Road race", doc: "The course this player is racing, counted from 1 in data/courses.ts; 0 in free roam." }),
+  racePrize: pw.int(-1, { group: "Road race", doc: "What they won, paid as they crossed the finish; -1 until then." }),
+  raceMedal: pw.int(0, { group: "Road race", doc: "The egg this race's time earned: 1 bronze, 2 silver, 3 gold, 0 none." }),
+  raceBest: pw.float(0, { group: "Road race", unit: "s", doc: "Their best time on the course." }),
+  raceNew: pw.int(0, { group: "Road race", doc: "1 when this race set it." }),
 
   // The dev menu (systems/dev.ts, screens/dev.ts).
   devOpen: pw.int(0, { group: "Dev", doc: "1 while this player has the dev menu open." }),

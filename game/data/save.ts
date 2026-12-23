@@ -84,6 +84,19 @@ export function addMoney(seat, amount) {
   save.set("money", Math.max(0, Math.round(save.get("money", 0) + amount)));
 }
 
+/** What a player has done on a course (data/courses.ts): { medal, best }, 0 for none yet. */
+export function recordOn(n, course) {
+  const kept = pw.save(n).get("progress", {})?.courses?.[course.id];
+  return { medal: kept?.medal ?? 0, best: kept?.best ?? 0 };
+}
+
+/** Keep what a player has done on a course. */
+export function keepRecord(n, course, { medal, best }) {
+  const save = pw.save(n);
+  const progress = save.get("progress", FRESH.progress);
+  save.set("progress", { ...progress, courses: { ...progress.courses, [course.id]: { medal, best: Math.round(best * 1000) / 1000 } } });
+}
+
 /** Unlock every racer, part, attachment and paint (the dev menu's Unlock everything). */
 export function unlockAll(seat) {
   const save = pw.save(seat);

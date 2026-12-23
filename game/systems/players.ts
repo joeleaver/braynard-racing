@@ -14,7 +14,7 @@ import { kartOf } from "../data/karts";
 
 const S = pw.component("seat");
 const kartLink = pw.object("seat", "kart");
-const f = Object.fromEntries(["kartOn", "racer", "racerShown"].map((n) => [n, S.property(n)]));
+const f = Object.fromEntries(["kartOn", "racer", "racerShown", "raceCourse"].map((n) => [n, S.property(n)]));
 const player = pw.field("controls", "player");
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
@@ -60,9 +60,12 @@ pw.registerSystem("players", { includeComponents: ["seat", "controls"], events: 
       if (kart !== null) seat.set(kartLink, null);
       seat.set(f.racerShown, 0);
       seat.set(f.kartOn, 0);
+      seat.set(f.raceCourse, 0);
       continue;
     }
-    const want = loadoutRacer(n);
+    // Mid-race the kart stays the one on the grid; a racer picked meanwhile comes out after it.
+    const shown = seat.get(f.racerShown);
+    const want = seat.get(f.raceCourse) > 0 && shown > 0 ? shown : loadoutRacer(n);
     seat.set(f.racer, want);
     if (seat.get(f.racerShown) !== want) {
       // A swap while driving: the new kart starts where the old one is, facing the same way. Arriving,

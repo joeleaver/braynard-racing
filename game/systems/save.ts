@@ -69,6 +69,7 @@ pw.registerSystem("arrivals", { includeComponents: ["seat", "controls"] }, ({ ob
 const K = pw.component("kart");
 const human = K.property("human");
 const airborne = K.property("airborne");
+const course = K.property("course");
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
 const standing = new Map();
@@ -82,7 +83,7 @@ pw.registerSystem("safe spots", { phase: "react", includeComponents: ["kart", "r
     const q = kart.get(rotation);
     const upright = 1 - 2 * (q[0] * q[0] + q[2] * q[2]);
     const ground = physics.ray([at[0], at[1] + 0.5, at[2]], [0, -1, 0], 2.5, { exclude: kart });
-    const safe = race.phase === ROAM && kart.get(airborne) < 0.2 && upright > 0.9 && ground !== null;
+    const safe = race.phase === ROAM && kart.get(course) === 0 && kart.get(airborne) < 0.2 && upright > 0.9 && ground !== null;
     standing.set(n, { at, heading: headingOf(q), safe });
   }
 });

@@ -13,7 +13,7 @@ import { statsOf, STAT_NAMES } from "../data/handling";
 const K = pw.component("kart");
 const driver = K.text("driver");
 const k = Object.fromEntries(
-  ["racer", "human", "progress", "lastT", "raceTime", "lapStart", "lastLap", "bestLap", "finished", "boost", "driftDir", "charge", "held", "airborne", "clock", "place", "steerAsk", "gasAsk", "brakeAsk", "driftAsk", "respawnAsk", "phase"].map((n) => [n, K.property(n)]),
+  ["racer", "human", "progress", "lastT", "raceTime", "lapStart", "lastLap", "bestLap", "finished", "boost", "driftDir", "charge", "held", "airborne", "clock", "place", "steerAsk", "gasAsk", "brakeAsk", "driftAsk", "respawnAsk", "phase", "course"].map((n) => [n, K.property(n)]),
 );
 const player = pw.field("controls", "player");
 const mass = pw.field("rigid_body", "mass");
@@ -130,5 +130,6 @@ pw.registerSystem("grid", { includeComponents: ["kart", "controls", "rigid_body"
     if (kart.get(driver) !== called) kart.set(driver, called);
   }
   if (race.phase === LOBBY) for (const kart of objects) kart.set(k.place, 0);
-  for (const kart of objects) kart.set(k.phase, race.phase);
+  // A race on the county's roads keeps its own karts' phase (systems/road_race.ts).
+  for (const kart of objects) if (kart.get(k.course) === 0) kart.set(k.phase, race.phase);
 });

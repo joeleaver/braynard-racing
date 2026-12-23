@@ -38,7 +38,9 @@ export const dev = {
   flying: new Map(),
   /** Seats whose kart should wait: their menu is open or they fly. */
   holding: new Set(),
-  /** Karts' last orders this tick, by seat: { to: [x, y, z], heading } from the save or the dev menu. */
+  /** Seats with the pause menu open this tick. */
+  inMenu: new Set(),
+  /** Karts' last orders this tick, by seat: { to: [x, y, z], heading, lift } from the save, a road race or the dev menu. */
   sends: new Map(),
   /** Blueprints to place this tick, from the dev menu's Spawn page: { seat, name }, in front of that seat's kart. */
   spawns: [],

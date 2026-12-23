@@ -24,7 +24,7 @@ const f = Object.fromEntries(
 );
 const t = Object.fromEntries(["wpName", "route", "near"].map((n) => [n, V.text(n)]));
 const S = pw.component("seat");
-const [opts, menuOpen] = ["opts", "menuOpen"].map((n) => S.property(n));
+const [opts, menuOpen, raceCourse] = ["opts", "menuOpen", "raceCourse"].map((n) => S.property(n));
 const player = pw.field("controls", "player");
 const kartSpeed = pw.field("kart", "speed");
 const position = pw.vec3("transform", "position");
@@ -164,6 +164,13 @@ pw.registerSystem("map", { includeComponents: ["map_view", "seat", "controls"], 
       me.set(f.open, on ? 1 : 0);
       if (on) { me.set(f.cx, me.get(f.atX)); me.set(f.cz, me.get(f.atZ)); } // opens on you
     };
+
+    // In a race on the county's roads there is no map; the waypoint waits for free roam.
+    if (me.get(raceCourse) > 0) {
+      if (me.get(f.open) === 1) show(false);
+      put(me, f.archOn, 0);
+      continue;
+    }
 
     // The pause menu goes over the map, so opening it puts the map away.
     const paused = me.get(menuOpen) === 1;

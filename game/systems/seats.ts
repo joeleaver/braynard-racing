@@ -108,11 +108,13 @@ pw.registerSystem("seats", { includeComponents: ["seat", "controls"], events: ["
 
 // After the race rules: the phase and the host, copied onto each seat for the screens.
 const phase = S.property("phase");
+const raceCourse = S.property("raceCourse");
 const hostOf = S.property("host");
 pw.registerSystem("seats show", { phase: "react", includeComponents: ["seat"] }, ({ objects }) => {
   const boss = host();
   for (const seat of objects) {
-    seat.set(phase, race.phase);
+    // In a race on the county's roads it is that race's (systems/road_race.ts).
+    if (seat.get(raceCourse) === 0) seat.set(phase, race.phase);
     seat.set(hostOf, boss);
   }
 });

@@ -14,6 +14,7 @@ pw.registerSystem("race phase", { includeComponents: ["race"] }, ({ objects }) =
   dev.scene = "";
   dev.flying.clear();
   dev.holding.clear();
+  dev.inMenu.clear();
   dev.sends.clear();
   dev.cameras.clear();
   dev.kartAt.clear();

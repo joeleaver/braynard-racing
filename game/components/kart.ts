@@ -8,7 +8,8 @@ pw.defineComponent("kart", {
   racer: pw.int(0, { group: "Race", doc: "Which racer's kart this is, 1 to 8: Hettie, Max, Puddles, The Major, Mabel, Scraps, Marmalade, Duvet." }),
   human: pw.int(0, { group: "Race", doc: "The seat of the player driving it this race; 0 when the game drives it." }),
   driver: pw.text("", { group: "Race", doc: "The name of the player driving it, copied from their seat; empty for a bot or a player with no name." }),
-  phase: pw.int(0, { group: "Race", doc: "The race's phase (0 the lobby, 1 racing, 2 the results), copied here for the screens." }),
+  phase: pw.int(0, { group: "Race", doc: "The phase of the race it is in (0 the lobby, 1 racing, 2 the results), or 3 roaming. A race on the county's roads sets its own karts' (systems/road_race.ts); everyone else's is the scene's." }),
+  course: pw.int(0, { group: "Race", doc: "The course over the county's roads it is racing, counted from 1 in data/courses.ts; 0 for none (a track race, or free roam)." }),
   laps: pw.int(3, { group: "Race", doc: "Laps in a race." }),
   startDelay: pw.float(3, { unit: "s", group: "Race", doc: "The countdown before the start: every kart waits on its brakes." }),
 
@@ -71,6 +72,12 @@ pw.defineComponent("kart", {
   speed: doing(0, "How fast it is going along its nose."),
   clock: doing(0, "Seconds since Play, countdown included."),
   place: doing(0, "Where it is in the race: 1 leads; 0 before the first count."),
+  checks: pw.int(0, { group: "Doing", doc: "On a course, the checkpoints it has passed this lap." }),
+  lost: doing(0, "On a course, seconds it has been off the road; past the limit it is put back."),
+  inMenu: pw.int(0, { group: "Doing", doc: "1 while its player has the pause menu open, so the race's HUD keeps out of its way." }),
+  parked: pw.int(0, { group: "Doing", doc: "1 once the game has pulled it up after a course's finish: it sits on its brakes." }),
+  turn: pw.int(0, { group: "Doing", doc: "On a course, the next corner it turns at, for the HUD: 1 a bear, 2 a turn, 3 a sharp one, negative left; 0 with none near." }),
+  turnIn: doing(0, "How far off that corner is, in metres."),
   rolledFor: doing(0, "Seconds it has been rolled without counting yet."),
   penalty: doing(0, "Seconds left before a rolled kart is put back on the road; 0 when it is not waiting."),
 

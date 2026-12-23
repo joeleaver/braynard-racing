@@ -4,8 +4,9 @@
 // stats, collectibles, rosettes), Racers, Garage, Friends (open your county, join one, leave), Settings,
 // and Help and Quit (your spot is saved; close the game whenever you like).
 import { box, label, button, input, image, styles } from "@pw/ui";
+import { courseAt } from "../data/courses";
 import { RACERS } from "../data/racers";
-import { STATION_BUSES } from "../data/radio";
+import { RACERS_BUS, STATION_BUSES } from "../data/radio";
 
 const display = pw.font("Lilita One");
 styles(`
@@ -29,6 +30,9 @@ styles(`
 .pdim { font-size: 15px; color: #B9D6B4; margin: 4px 0; }
 .prow { display: flex; flex-direction: row; align-items: center; gap: 10px; margin-top: 12px; }
 .prow .go { font-size: 20px; padding: 10px 16px; line-height: 1.1; margin-top: 0; }
+.racestrip { gap: 12px; padding: 10px 20px; }
+.racestrip .ptitle { margin: 0; }
+.racestrip .go { font-size: 20px; padding: 10px 16px; margin-top: 0; }
 .pkey { font-size: 16px; color: #FFFBF2; margin: 3px 0; }
 
 .book { display: flex; flex-direction: row; gap: 10px; padding: 14px; border-radius: 16px; background: #7A4A2A; box-shadow: inset 0 0 0 4px #5A321A, 0 8px 0 #3E2212; }
@@ -90,7 +94,7 @@ styles(`
 
 const S = pw.component("seat");
 const f = Object.fromEntries(
-  ["menuOpen", "menuPage", "menuSub", "setSub", "opts", "confirmClear", "froze", "money", "statPlayed", "statDriven", "statBestDrift", "statBestAir", "statDrifts", "statTurbos", "eggs", "racerBits", "here", "racer"].map((n) => [n, S.property(n)]),
+  ["menuOpen", "menuPage", "menuSub", "setSub", "opts", "confirmClear", "froze", "money", "statPlayed", "statDriven", "statBestDrift", "statBestAir", "statDrifts", "statTurbos", "eggs", "racerBits", "here", "racer", "raceCourse", "alone"].map((n) => [n, S.property(n)]),
 );
 const nameOf = S.text("name");
 const bindText = Object.fromEntries(["stick", "gas", "brake", "drift", "respawn", "menu", "map"].map((a) => [a, S.text(`bind${a[0].toUpperCase()}${a.slice(1)}`)]));
@@ -271,8 +275,8 @@ function controlsSection(me) {
 }
 
 function soundSection(volume) {
-  // The stations' own buses choose who hears which (systems/radio.ts); Radio is the one to turn.
-  const buses = Object.keys(volume).filter((bus) => !STATION_BUSES.includes(bus));
+  // The stations' own buses, and the racers', choose who hears what (systems/radio.ts, systems/music.ts); Radio and Music are the ones to turn.
+  const buses = Object.keys(volume).filter((bus) => bus !== RACERS_BUS && !STATION_BUSES.includes(bus));
   if (buses.length === 0) return [label({ class: "ptext" }, "This game's mix has no buses to set yet.")];
   return buses.map((bus) => {
     const v = volume[bus];
@@ -343,6 +347,7 @@ function settings(me, volume, quality, typed) {
 
 function tab(n, me, net, typed, volume, quality, seats) {
   if (n === 0) return journal(me);
+  if (n === 1 && me.get(f.raceCourse) > 0) return sheet("Map", [label({ class: "ptext" }, "The map's put away while you race. It's back when you are.")]);
   if (n === 1) return sheet("Map", [label({ class: "ptext" }, "The whole county: tracks, jobs, friends and where you've been.")], [button({ class: "go", onclick: pw.emit("map", { what: "open" }) }, "Open the map")]);
   if (n === 2) return scrapbook(me);
   if (n === 3) return racers(me);
@@ -351,6 +356,18 @@ function tab(n, me, net, typed, volume, quality, seats) {
   if (n === 6) return settings(me, volume, quality, typed);
   if (n === HELP) return sheet("Help", KEYS.map(([what, keys]) => label({ class: "pkey" }, `${what}: ${keys}`)));
   return sheet("Quit", [label({ class: "ptext" }, "Your spot and everything you've earned are saved. Close the game whenever you like.")], [button({ class: "go", onclick: say("close") }, "Keep playing")]);
+}
+
+/** In a race on the county's roads: which, and the ways out of it (systems/road_race.ts). */
+function raceStrip(me) {
+  const course = courseAt(me.get(f.raceCourse));
+  if (course === undefined) return [];
+  return [box({ class: "board tabs racestrip" }, [
+    label({ class: "ptitle" }, course.name),
+    box({ class: "tabgap" }, []),
+    ...(me.get(f.alone) === 1 ? [button({ class: "go second", onclick: pw.emit("race", { what: "again" }) }, "Restart the race")] : []),
+    button({ class: "go", onclick: pw.emit("race", { what: "leave" }) }, "Leave the race"),
+  ])];
 }
 
 pw.screen("pause", { includeComponents: [S], anchor: "fill" }, ({ seat, objects, net, typed, volume, quality }) => {
@@ -366,5 +383,5 @@ pw.screen("pause", { includeComponents: [S], anchor: "fill" }, ({ seat, objects,
   ]);
   const note = label({ class: "pdim" }, me.get(f.froze) === 1 ? "Paused. Saved a moment ago." : "The county keeps going while you're here.");
   const big = (me.get(f.opts) & 4) !== 0;
-  return box({ class: big ? "pause big" : "pause" }, [tabs, box({ class: "body" }, [tab(current, me, net, typed, volume, quality, [...objects])]), note]);
+  return box({ class: big ? "pause big" : "pause" }, [tabs, ...raceStrip(me), box({ class: "body" }, [tab(current, me, net, typed, volume, quality, [...objects])]), note]);
 });

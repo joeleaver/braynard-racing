@@ -1,0 +1,173 @@
+// The line of a race over the county's roads (systems/course_line.ts), what is put up along it
+// (systems/course_dressing.ts), and the rules read off a course's data (data/courses.ts).
+import { LANE, buildGraph } from "../systems/road_graph";
+import { courseLine, trackLine, turnOf } from "../systems/course_line";
+import { dressingOf, groundUnder, roadsOff } from "../systems/course_dressing";
+import { COURSES, courseAt, courseNumber, earned, gridPlace, lapsOf, medalFor, problemWith } from "../data/courses";
+
+/** A straight road from a to b ([x, y, z]), sampled every 10 m. */
+function road(a, b) {
+  const n = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / 10));
+  return { points: [...Array(n + 1).keys()].map((i) => a.map((v, k) => v + ((b[k] - v) * i) / n)), width: 8, speed: LANE };
+}
+const lanesOf = (roads) => roads.map(() => ({ half: 4, side: 0 }));
+const close = (a, b, within) => expect(Math.abs(a - b)).toBeLessThan(within);
+
+// North–south through the middle, and east–west across it (not on a sample of either).
+const NS = road([0, 0, 203], [0, 0, -203]);
+const EW = road([-203, 0, 3], [203, 0, 3]);
+const CROSS = [NS, EW];
+const right = () => courseLine(buildGraph(CROSS), lanesOf(CROSS), [[0, 0, 203], [203, 0, 3]]);
+
+test("a course rounds the corner from one road onto another, and says which way", () => {
+  const line = right();
+  expect(line.closed).toBe(false);
+  expect(line.turns.length).toBe(1);
+  close(line.turns[0].angle, Math.PI / 2, 0.1);
+  // Shorter than the corner driven square, by less than the corner itself.
+  expect(line.length).toBeLessThan(403);
+  expect(line.length).toBeGreaterThan(385);
+  // No sharper anywhere than a kart can follow: 25 degrees in a couple of metres would be a kink.
+  for (let d = 2; d < line.length; d += 1) expect(Math.abs(turnOf(line.headingAt(d - 1), line.headingAt(d)))).toBeLessThan(0.2);
+});
+
+test("where a kart is along a course, and which side of it", () => {
+  const line = right();
+  const at = line.closest([2, 0, 150]);
+  close(at.d, 53, 1);
+  // Driving north (towards -Z), east is to the right.
+  close(at.offset, 2, 0.1);
+  close(line.closest([-3, 0, 150]).offset, -3, 0.1);
+  // Past either end it is held at the end.
+  close(line.closest([0, 0, 260]).d, 0, 0.01);
+  close(line.closest([300, 0, 3]).d, line.length, 0.01);
+  // Looking only near where it was, a kart can't jump along the course by cutting across to it.
+  expect(line.closest([150, 0, 3], 50, 40).d).toBeLessThan(92);
+});
+
+test("a course nothing leads along has no line", () => {
+  const apart = [NS, road([900, 0, 0], [900, 0, 200])];
+  expect(courseLine(buildGraph(apart), lanesOf(apart), [[0, 0, 203], [900, 0, 200]])).toBe(null);
+  expect(courseLine(buildGraph([NS]), lanesOf([NS]), [[0, 0, 203]])).toBe(null);
+});
+
+test("a closed course goes round and round", () => {
+  const box = [road([0, 0, 0], [200, 0, 0]), road([200, 0, 0], [200, 0, 200]), road([200, 0, 200], [0, 0, 200]), road([0, 0, 200], [0, 0, 0])];
+  const line = courseLine(buildGraph(box), lanesOf(box), [[100, 0, 0], [200, 0, 100], [100, 0, 200], [0, 0, 100]], true);
+  expect(line.closed).toBe(true);
+  expect(line.turns.length).toBe(4);
+  close(line.length, 780, 25);
+  const a = line.at(5), b = line.at(line.length + 5);
+  close(Math.hypot(a[0] - b[0], a[2] - b[2]), 0, 0.5);
+});
+
+test("a track's own curve makes a line the same way", () => {
+  const curve = { length: 2 * Math.PI * 50, at: (t) => [50 * Math.cos(t * 2 * Math.PI), 0, 50 * Math.sin(t * 2 * Math.PI)] };
+  const line = trackLine(curve, 5.5);
+  expect(line.closed).toBe(true);
+  close(line.closest([0, 0, 52]).d, curve.length / 4, 0.6);
+  expect(line.halfAt(10)).toBe(5.5);
+});
+
+test("roads leading off the course are closed, the way in and the way it goes are not", () => {
+  const line = right();
+  const shut = roadsOff(buildGraph(CROSS), lanesOf(CROSS), line);
+  expect(shut.length).toBe(2);
+  // Straight on (north) and left (west), clear of the road that is raced.
+  expect(shut.some((c) => Math.abs(c.at[0]) < 1 && c.at[2] < -8)).toBe(true);
+  expect(shut.some((c) => c.at[0] < -8 && Math.abs(c.at[2] - 3) < 1)).toBe(true);
+  for (const c of shut) expect(line.closest(c.at).off).toBeGreaterThan(8);
+});
+
+test("an arrow board stands beyond the corner, and nothing that is put up is on the course", () => {
+  const line = right();
+  const up = dressingOf(buildGraph(CROSS), lanesOf(CROSS), line, { start: 40, finish: 300, closed: false });
+  const boards = up.filter((p) => p.piece === "left" || p.piece === "right");
+  expect(boards.length).toBe(1);
+  expect(boards[0].piece).toBe("right");
+  expect(boards[0].at[2]).toBeLessThan(-8);
+  expect(up.filter((p) => p.piece === "finish").length).toBe(1);
+  for (const p of up) if (p.piece !== "finish") expect(line.closest(p.at).off).toBeGreaterThan(5);
+});
+
+test("the grid is two abreast behind the line, the front row first", () => {
+  const course = courseAt(1);
+  const places = [...Array(course.field).keys()].map((i) => gridPlace(course, i + 1));
+  for (const p of places) expect(p.d).toBeLessThan(course.start);
+  for (let i = 1; i < places.length; i++) expect(places[i].d).toBeLessThan(places[i - 1].d);
+  // The last of them still on the line, which starts at 0.
+  expect(places[places.length - 1].d).toBeGreaterThan(5);
+  for (let i = 1; i < places.length; i++) expect(Math.sign(places[i].side)).toBe(-Math.sign(places[i - 1].side));
+});
+
+test("a time earns the best egg it beats, and no time earns none", () => {
+  const course = { medals: { gold: 80, silver: 90, bronze: 100 } };
+  expect(medalFor(course, 80)).toBe(3);
+  expect(medalFor(course, 80.01)).toBe(2);
+  expect(medalFor(course, 100)).toBe(1);
+  expect(medalFor(course, 100.5)).toBe(0);
+  expect(medalFor(course, 0)).toBe(0);
+});
+
+test("every course's data holds together", () => {
+  expect(new Set(COURSES.map((c) => c.id)).size).toBe(COURSES.length);
+  for (const c of COURSES) {
+    expect(courseNumber(c.id)).toBe(COURSES.indexOf(c) + 1);
+    expect(c.medals.gold < c.medals.silver && c.medals.silver < c.medals.bronze).toBe(true);
+    expect(c.slot >= 1 && c.slot <= c.field && c.field <= 8).toBe(true);
+    for (let i = 1; i < c.checkpoints.length; i++) expect(c.checkpoints[i]).toBeGreaterThan(c.checkpoints[i - 1]);
+    if (!c.closed) {
+      expect(c.checkpoints[0]).toBeGreaterThan(c.start);
+      expect(c.checkpoints[c.checkpoints.length - 1]).toBeLessThan(c.finish);
+      expect(lapsOf(c)).toBe(null);
+    }
+  }
+  expect(courseNumber("no such course")).toBe(0);
+  expect(courseAt(0)).toBe(undefined);
+});
+
+test("a course that could never be finished is refused, with why", () => {
+  const line = right();
+  const course = { id: "x", closed: false, laps: 1, start: 60, finish: 300, checkpoints: [] };
+  expect(problemWith(course, line)).toBe(null);
+  expect(problemWith(course, null).includes("no road")).toBe(true);
+  // At the line's very end, or past it: a kart is never further along than the end.
+  for (const finish of [line.length, line.length + 200]) expect(problemWith({ ...course, finish }, line).includes("its line ends at")).toBe(true);
+  expect(problemWith({ ...course, finish: 60 }, line).includes("not after its start")).toBe(true);
+  // A loop finishes where it starts, so only its start has to be on the line.
+  expect(problemWith({ ...course, closed: true, finish: 9999 }, line)).toBe(null);
+  expect(problemWith({ ...course, closed: true, start: line.length + 5 }, line).includes("its start is at")).toBe(true);
+});
+
+test("a finish earns its place's prize, and a new best only by beating the old one", () => {
+  const course = courseAt(1);
+  const gold = course.medals.gold;
+  const first = earned(course, 1, gold - 1, { medal: 0, best: 0 });
+  expect(first).toEqual({ time: gold - 1, prize: course.prize[0], medal: 3, kept: { medal: 3, best: gold - 1 }, isNew: true });
+  // Slower: the best and its egg stay.
+  const slower = earned(course, 2, gold + 1, first.kept);
+  expect([slower.prize, slower.medal, slower.isNew]).toEqual([course.prize[1], 2, false]);
+  expect(slower.kept).toEqual(first.kept);
+  // Times are kept to the millisecond: the same one again is not a new best, whichever way it rounds.
+  for (const finished of [80.6864, 80.6856]) {
+    const kept = earned(course, 4, finished, { medal: 0, best: 0 }).kept;
+    expect(kept.best).toBe(80.686);
+    expect(earned(course, 4, finished, kept).isNew).toBe(false);
+  }
+  expect(earned(course, 4, 80.6844, { medal: 2, best: 80.686 }).isNew).toBe(true);
+  // Past the end of the prizes there is nothing to win.
+  expect(earned(course, 99, 200, { medal: 0, best: 0 }).prize).toBe(0);
+});
+
+test("a piece stands on the road, not on a kart parked there", () => {
+  // The road at 10, and two karts on it, one on the other.
+  const things = [{ top: 12, kart: true }, { top: 11, kart: true }, { top: 10, kart: false }];
+  const cast = ([x, y, z]) => {
+    const under = things.find((t) => t.top < y);
+    return under === undefined ? null : { object: under, point: [x, under.top, z] };
+  };
+  const isKart = (o) => o.kart;
+  expect(groundUnder([0, 13, 0], cast, isKart)).toBe(10);
+  expect(groundUnder([0, 10.5, 0], cast, isKart)).toBe(10);
+  expect(groundUnder([0, 9, 0], cast, isKart)).toBe(null);
+});

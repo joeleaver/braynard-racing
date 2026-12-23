@@ -6,8 +6,8 @@
 // Runs in `act`, just before systems/map.ts reads it.
 import { FREEWAY, LANE, buildGraph } from "./road_graph";
 
-/** The graph as last built, and the key of the roads it was built from. */
-export const county = { key: "", graph: buildGraph([]) };
+/** The graph as last built, the key of the roads it was built from, and how each road is raced: { half, side } (systems/course_line.ts). */
+export const county = { key: "", graph: buildGraph([]), lanes: [] };
 
 /** How far apart a road's centre line is sampled, in metres. */
 const EVERY = 10;
@@ -25,10 +25,13 @@ const keyOf = (list) => list.map((o) => `${o.curve.length.toFixed(1)}@${o.curve.
 function rebuild(key, list, kindOf) {
   if (key === county.key) return;
   county.key = key;
-  county.graph = buildGraph(list.map((o) => {
+  const roads = list.map((o) => {
     const n = Math.max(2, Math.ceil(o.curve.length / EVERY));
     return { points: [...Array(n + 1).keys()].map((i) => o.curve.at(i / n)), ...kindOf(o) };
-  }));
+  });
+  county.graph = buildGraph(roads);
+  // A race has the whole of a lane, and the right-hand half of a freeway.
+  county.lanes = roads.map((r) => (r.speed === FREEWAY ? { half: r.width / 4, side: r.width / 4 } : { half: r.width / 2, side: 0 }));
 }
 
 pw.registerSystem("map roads", { includeComponents: ["road", "curve"] }, ({ objects }) => {

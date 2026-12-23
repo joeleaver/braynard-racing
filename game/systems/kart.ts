@@ -6,7 +6,7 @@
 //
 // Runs in `act`, before physics, reading the world the last step left.
 
-import { race, RACING, ROAM } from "./state";
+import { RACING, ROAM } from "./state";
 
 const K = pw.component("kart");
 const R = Object.fromEntries(
@@ -14,7 +14,7 @@ const R = Object.fromEntries(
     "driftMinSpeed", "driftSteer", "driftRange", "driftTurn", "driftTurnRange", "driftAngle", "driftHold", "driftCarve", "driftSwing", "driftSwingMost", "driftSwingHeld", "driftKeep", "driftDrive",
     "tierBlue", "tierOrange", "tierPurple", "boostForce", "boostSpeed", "boostBlue", "boostOrange", "boostPurple",
     "stability", "wheelbase", "turnGrip", "airLevel", "airDamp", "groundLevel", "groundDamp",
-    "driftDir", "charge", "tier", "boost", "held", "airborne", "speed", "steerAsk", "gasAsk", "brakeAsk", "driftAsk", "clock", "startDelay"].map((n) => [n, K.property(n)]),
+    "driftDir", "charge", "tier", "boost", "held", "airborne", "speed", "steerAsk", "gasAsk", "brakeAsk", "driftAsk", "clock", "startDelay", "phase", "parked"].map((n) => [n, K.property(n)]),
 );
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
@@ -33,7 +33,8 @@ pw.registerSystem("kart", { includeComponents: ["kart", "vehicle", "rigid_body"]
     const g = (n) => kart.get(R[n]);
     // Until the lights go green, and in the lobby and the results, every kart sits on its brakes,
     // whatever its driver asks.
-    const waiting = race.phase === ROAM ? false : race.phase !== RACING || g("clock") < g("startDelay");
+    const phase = g("phase");
+    const waiting = g("parked") === 1 || (phase !== ROAM && (phase !== RACING || g("clock") < g("startDelay")));
     const sx = waiting ? 0 : g("steerAsk");
     const throttle = waiting ? 0 : g("gasAsk");
     const braking = waiting ? 1 : g("brakeAsk");

@@ -35,7 +35,7 @@ def crisp_box(p, i):
 
 def part_seat(p, i):
     o = new_obj(f"seat{i}", kart_shapes.bucket_seat(p["stations"], p.get("dish", 0.02), p.get("corner", (0.08, 0.08)),
-                                                   p.get("top_corner", (0.12, 0.1))))
+                                                   p.get("top_corner", (0.12, 0.1)), openings=p.get("openings", ())))
     o.data.transform(Matrix.Translation(Vector(p.get("centre", (0, 0, 0))))); set_rest(o, Matrix())
     return finish(o, p["colour"], 0, lumps=LUMPS)
 

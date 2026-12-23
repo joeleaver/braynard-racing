@@ -52,6 +52,12 @@ Spec (paths relative to the spec file):
     seat    stations [[y, z, half-width, thickness], ...] from the cushion's front edge to the top of the back,
             measured from centre, dish, corner and top_corner ([across, along]: its corners at the front and the top);
             a fifth number in a station curves the sides toward the sitter by that much: one smooth swept bucket seat
+            "openings": [{"at": [y, z] (the nearest place along the stations), "size": [width, height]}, ...] makes slots
+            right through it with rolled rims, for a tail or a harness; leave about 7 cm between two. Each may have x (off the middle line), corner
+            (rounding, more than 0; default the most there is), rim (radius of the roll), lip ([front, back]: how far the
+            rim stands proud, less than rim), recess ([depth, reach]: hollows the back round the slot, so a short tail gets
+            out; reach is measured from the slot's wall and must clear the rim's foot), drop (how much lower the slot
+            comes out at the back) and steps (whole pieces in each rounded corner). One that cannot be built stops the build
     steering  centre, tilt, radius, thickness, spokes [degrees, ...], spoke_width, boss, segments: a whole steering
             wheel; its pivot and axis are its own centre and facing unless given
     box     centre, size [x, y, z], bevel (rounding in metres), tilt [rx, ry, rz] degrees (optional)
@@ -143,6 +149,7 @@ The code, beside this file:
   kart_mesh       building blocks: lathes, rounded boxes, finishing, tint, join and fuse
   kart_parts      most part types; kart_shells: plate, hull, tub; kart_wheels: wheel
                   (kart_shapes and kart_plants: the crisp geometry, leaves and blooms)
+  kart_openings   slots with rolled rims through a seat
   kart_sweeps     tubes with "sides", straps and fins; kart_cutouts: holes sunk into turned parts
   kart_surface    drape, land, keep, decimation and UV overlaps
   kart_checks     CLASH, FLOATING and limits

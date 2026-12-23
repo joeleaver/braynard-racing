@@ -8,6 +8,8 @@ import math
 import bmesh
 from mathutils import Matrix, Vector
 
+import kart_openings
+
 
 def resolve_anchors(value, anchors, within=()):
     """Replace "@name" and ["@name", dx, dy, dz] anywhere in a spec with that anchor's point (plus the offset). A list
@@ -227,13 +229,14 @@ def spline(rows, steps):
     return out + [rows[-1]]
 
 
-def bucket_seat(stations, dish=0.02, corner=(0.08, 0.08), top_corner=(0.12, 0.1), rows=13, around=32, power=3.0):
+def bucket_seat(stations, dish=0.02, corner=(0.08, 0.08), top_corner=(0.12, 0.1), rows=13, around=32, power=3.0, openings=()):
     """One smooth swept shell: a cushion that turns up into a backrest, hollowed on the sitting side.
 
     stations run from the cushion's front edge to the top of the back, [y, z, half-width, thickness, wrap], along the
     middle of the shell's thickness; wrap (default 0) is how far the sides curve toward the sitter. corner and
     top_corner are the elliptical corners at the front and the top, [across, along] in metres: where they start is part
-    of the outline, so big ones make a curved top. Both ends are rounded over by half the thickness."""
+    of the outline, so big ones make a curved top. Both ends are rounded over by half the thickness. openings are holes
+    right through the shell with rolled rims, for a tail or a harness: kart_openings.py says what each one takes."""
     path = spline([(*s, 0.0)[:5] for s in stations], 12)
     far = [0.0]
     for a, b in zip(path, path[1:]):
@@ -256,9 +259,10 @@ def bucket_seat(stations, dish=0.02, corner=(0.08, 0.08), top_corner=(0.12, 0.1)
     start, stop = lo + corner[1], hi - top_corner[1]
     where = [start - corner[1] * math.sin(a) for a in turn] + [start + (stop - start) * k / rows for k in range(rows + 1)] + \
             [stop + top_corner[1] * math.sin(a) for a in top_turn]
-    bm = bmesh.new()
-    rings = []
-    for s in where:
+
+    def skin(s):
+        """The shell's section at s: its half-width, and point(side, up), a point of its outline from where that is
+        across the width (-1 to 1) and through the thickness (1 sitting side, -1 back), and the way the sitter is."""
         c, t, w, th, wrap = at(s)
         for end, (cut, deep) in ((s - lo, corner), (hi - s, top_corner)):
             if end < deep:
@@ -267,23 +271,49 @@ def bucket_seat(stations, dish=0.02, corner=(0.08, 0.08), top_corner=(0.12, 0.1)
                 th *= math.sqrt(1 - (1 - end / (th / 2)) ** 2)
         full = min(1.0, (s - lo) / corner[1], (hi - s) / top_corner[1])
         sit = Vector((-t.y, t.x))  # up from the cushion, forward from the back
+
+        def point(side, up):
+            n = th / 2 * up + wrap * (w * side / row_width(stations)) ** 2
+            if up > 0:
+                n -= dish * full * (1 - abs(side) ** 2.2)
+            p = c + sit * n
+            return Vector((w * side, p.x, p.y))
+        return w, point, Vector((0, sit.x, sit.y))
+
+    def face(s, x, up):
+        """The shell's surface x from its middle line, on the sitting side (up 1) or the back (up -1), and its outward way."""
+        w, point, sit = skin(s)
+        side = x / w
+        return point(side, up * (1 - abs(side) ** power) ** (1 / power)), sit * up
+
+    bm = bmesh.new()
+    rings = []
+    for s in where:
+        w, point, _ = skin(s)
         ring = []
         for j in range(around):
             a = 2 * math.pi * j / around
             ca, sa = math.cos(a), math.sin(a)
-            side = math.copysign(abs(ca) ** (2 / power), ca)
-            n = th / 2 * math.copysign(abs(sa) ** (2 / power), sa) + wrap * (w * side / row_width(stations)) ** 2
-            if sa > 0:
-                n -= dish * full * (1 - abs(side) ** 2.2)
-            p = c + sit * n
-            ring.append(bm.verts.new((w * side, p.x, p.y)))
+            ring.append(bm.verts.new(point(math.copysign(abs(ca) ** (2 / power), ca),
+                                           math.copysign(abs(sa) ** (2 / power), sa))))
         rings.append(ring)
-    for A, B in zip(rings, rings[1:]):
+    pierced = set()
+    for hole in openings:
+        k = min(range(len(path)), key=lambda k: math.hypot(path[k][0] - hole["at"][0], path[k][1] - hole["at"][1]))
+        gone = kart_openings.pierce(bm, rings, where, face, far[k], hole)
+        if gone & pierced: raise ValueError("a seat's openings are too close together: the seat's grid has no row or column between them")
+        pierced |= gone
+    count = len(bm.faces)
+    for i, (A, B) in enumerate(zip(rings, rings[1:])):
         for j in range(around):
+            if (i, j) in pierced: continue
             bm.faces.new((A[j], A[(j + 1) % around], B[(j + 1) % around], B[j]))
+    if pierced:
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
     bm.faces.new(rings[0])
     bm.faces.new(rings[-1])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    if count: kart_openings.refuse_folds(bm, count)
     return bm
 
 

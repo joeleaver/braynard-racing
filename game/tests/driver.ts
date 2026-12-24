@@ -1,5 +1,5 @@
 // A test driver: drives one racer's kart round the Barnyard Loop the way a player would, through the
-// "drive" controls, and keeps count of how it went. Used by tests/handling.ts and tests/balance.ts.
+// "drive" controls, and keeps count of how it went. Used by tests/handling.ts.
 //
 // It reads the road's centre line from the Road's curve, aims at a point ahead of the kart (further
 // the faster it goes), and takes the speed it can carry through the tightest corner coming up, braking
@@ -10,6 +10,7 @@ export const KARTS = ["Hettie's Kart", "Max's Racer", "Puddles' Bathtub", "The M
 export const NAMES = ["Hettie", "Max", "Puddles", "The Major", "Mabel", "Scraps", "Marmalade", "Duvet"];
 
 const TICKS = 60;
+const RESULTS = 2;
 
 function bezier(a, b, c, d, u) {
   const v = 1 - u;
@@ -69,9 +70,10 @@ export function startRace(game, n) {
 }
 
 /**
- * Drive racer `n`'s kart until it finishes (or `limit` seconds pass). Answers its lap times, its total,
- * how many times it spun round, how long it spent going backwards, and how often it was put back on
- * the road.
+ * Drive racer `n`'s kart until it finishes, the race ends without it (the results come up a while after
+ * the winner finishes, and hold every kart on its brakes) or `limit` seconds pass. Answers its lap times,
+ * its total, how far it got, how many times it spun round, how long it spent going backwards, how often
+ * it was put back on the road, and whether the race ended without it.
  */
 export function drive(game, n, style, limit = 240) {
   const name = KARTS[n - 1];
@@ -83,10 +85,15 @@ export function drive(game, n, style, limit = 240) {
   let wasBackwards = false;
   let resets = 0;
   let stuck = 0;
+  let raceOver = false;
   const every = 2;
   for (let tick = 0; tick < limit * TICKS; tick += every) {
     const kart = game.object(name);
     if (kart.get("kart", "finished") > 0) break;
+    if (kart.get("kart", "phase") === RESULTS) {
+      raceOver = true;
+      break;
+    }
     const p = kart.position;
     // Nearest point on the line, searched near the last one.
     let best = Infinity;
@@ -146,9 +153,9 @@ export function drive(game, n, style, limit = 240) {
     game.hold(1, "drive", "gas", brake ? 0 : 1);
     game.hold(1, "drive", "brake", brake);
 
-    // Off the road and getting nowhere: back on the road, as a player would press R.
+    // Getting nowhere, or far off the road: back on the road, as soon as a player would press R.
     stuck = speed < 1.5 ? stuck + every / TICKS : 0;
-    if (stuck > 4 || best > 20 * 20) {
+    if (stuck > 1.5 || best > 20 * 20) {
       game.press(1, "drive", "respawn");
       resets++;
       stuck = 0;
@@ -164,8 +171,9 @@ export function drive(game, n, style, limit = 240) {
     spins,
     backwards,
     resets,
+    raceOver,
   };
 }
 
 export const report = (r) =>
-  `${r.name.padEnd(10)} ${r.finished > 0 ? r.finished.toFixed(2).padStart(7) + " s" : "  DNF   "}  best lap ${r.best.toFixed(2)}  spins ${r.spins}  backwards ${r.backwards.toFixed(1)} s  resets ${r.resets}`;
+  `${r.name.padEnd(10)} ${r.finished > 0 ? r.finished.toFixed(2).padStart(7) + " s" : "  DNF   "}  best lap ${r.best.toFixed(2)}  spins ${r.spins}  backwards ${r.backwards.toFixed(1)} s  resets ${r.resets}${r.raceOver ? `  the race ended without it, at ${r.laps.toFixed(2)} laps` : ""}`;

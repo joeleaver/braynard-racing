@@ -1,5 +1,5 @@
 // How the karts feel to drive: a player on the keys and one on a gamepad, three laps each in Hettie's
-// kart, counting how often the kart spins round. Run with balance.ts for every racer.
+// kart, counting how often the kart spins round.
 import { startRace, drive, report } from "./driver";
 
 test("Hettie on the keys", (game) => {

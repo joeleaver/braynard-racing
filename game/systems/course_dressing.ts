@@ -1,8 +1,11 @@
 // What stands along a course while it is raced, worked out from its line and the roads around it, so a new
 // course needs none of it placed by hand: every road that leads off the course is closed, an arrow board
-// stands at each corner a driver is told about, and an arch at the finish. Pure: systems/race_dressing.ts
-// puts the pieces up and takes them down.
+// stands at each corner a driver is told about, an arch at the finish, and barriers, kerbs and braking boards
+// along its edges (systems/course_edges.ts). Where a permanent piece already stands (components/race_fixture.ts)
+// nothing is put. Pure: systems/race_dressing.ts puts the pieces up and takes them down.
 import { turnOf } from "./course_line";
+import { BARRIER, DROP, KERB, edgesOf, facing } from "./course_edges";
+export { facing };
 
 /** Roads are only looked at this near the line, and a closed one is closed within this far of it, in metres. */
 const NEAR = 6;
@@ -22,16 +25,26 @@ const AT_CORNER = 45;
 
 const flat = (a, b) => Math.hypot(b[0] - a[0], b[2] - a[2]);
 const to = (a, b) => { const n = flat(a, b) || 1; return [(b[0] - a[0]) / n, (b[2] - a[2]) / n]; };
-/** The turn about the world's up that points a piece's front (its -Z) along [x, z]. */
-export const facing = ([x, z]) => Math.atan2(-x, -z);
 
-/** What is solid at a piece's foot: boxes { x (how far to its side), half: [across, along] }, in metres. */
+/** A fixed arch this near the finish, along the road and across it, is the finish's own (metres). */
+const AT_FINISH = 10;
+const OVER_ROAD = 4;
+
+/** What a piece stands on: boxes { x (how far to its side), half: [across, along] }, in metres. */
 const FEET = {
   closed: [{ x: 0, half: [1.3, 0.4] }],
   left: [{ x: 0, half: [1.9, 0.2] }],
   right: [{ x: 0, half: [1.9, 0.2] }],
   finish: [{ x: -8.55, half: [1.1, 1] }, { x: 8.55, half: [1.1, 1] }],
+  barrier: [{ x: 0, half: [BARRIER / 2, 0.3] }],
+  kerb: [{ x: 0, half: [KERB / 2, 0.45] }],
+  board100: [{ x: 0, half: [0.7, 0.1] }],
+  board50: [{ x: 0, half: [0.7, 0.1] }],
 };
+/** A kerb is painted on the ground: a kart can stand on one. */
+const FLAT = ["kerb"];
+/** These are long enough for a slope to leave an end in the air, so they lie along the ground, this many metres of it. */
+const LIES = { barrier: BARRIER, kerb: KERB };
 /** A kart's middle is kept this far from a piece's foot as it goes up: half its length, and room to drive off. */
 const KART = 2;
 
@@ -40,6 +53,7 @@ const KART = 2;
  * lifts it off its wheels, stuck there for the race.
  */
 export function roomFor({ piece, at, heading }, karts) {
+  if (FLAT.includes(piece)) return true;
   const c = Math.cos(heading), n = Math.sin(heading);
   return !karts.some((p) => {
     const dx = p[0] - at[0], dz = p[2] - at[2];
@@ -67,6 +81,47 @@ export function groundUnder([x, y, z], cast, isKart) {
 }
 
 /**
+ * How a piece stands: { y, rotation }. `height` answers the ground at [x, z], null for none. A long one is
+ * tilted along itself to lie on a slope; the rest stand upright. Ground a drop below a long one is the bottom of
+ * a gap it reaches over, not what it stands on.
+ */
+export function standOf({ piece, at, heading }, height) {
+  const long = LIES[piece];
+  const c = Math.cos(heading), n = Math.sin(heading);
+  const yaw = [0, Math.sin(heading / 2), 0, Math.cos(heading / 2)];
+  if (long === undefined) return { y: height([at[0], at[2]]) ?? at[1], rotation: yaw };
+  const under = (place) => { const y = height(place); return y === null || y < at[1] - DROP ? null : y; };
+  const middle = under([at[0], at[2]]) ?? at[1];
+  // Its right-hand end is along its X, which the turn takes to [c, -n].
+  const [left, right] = [-1, 1].map((s) => under([at[0] + (s * c * long) / 2, at[2] - (s * n * long) / 2]) ?? middle);
+  const tilt = Math.atan2(right - left, long) / 2;
+  const [s, w] = [Math.sin(tilt), Math.cos(tilt)];
+  // The turn, then the tilt about its own Z.
+  return { y: (left + right) / 2, rotation: [yaw[1] * s, yaw[1] * w, yaw[3] * s, yaw[3] * w] };
+}
+
+/** Only these are tall enough to be in the way of what stands higher than a drop above them, up to this far (metres). */
+const TALL = ["nothing", "arch"];
+const TALLEST = 4;
+
+/**
+ * Whether a piece would stand in a fixture: { fills, at, heading, half: [across, along] }, the ground it takes up.
+ * Two boxes are apart when they are along any side of either.
+ */
+function inFixture({ piece, at, heading }, fixture) {
+  if (Math.abs(fixture.at[1] - at[1]) > (TALL.includes(fixture.fills) ? TALLEST : DROP) || flat(fixture.at, at) > 12 + Math.hypot(...fixture.half)) return false;
+  const axes = (h) => [[Math.cos(h), -Math.sin(h)], [Math.sin(h), Math.cos(h)]];
+  const mine = axes(heading), its = axes(fixture.heading);
+  return FEET[piece].some(({ x, half }) => {
+    const gap = [at[0] + mine[0][0] * x - fixture.at[0], at[2] + mine[0][1] * x - fixture.at[2]];
+    return [...mine, ...its].every((axis) => {
+      const reach = (sides, h) => sides.reduce((sum, s, i) => sum + Math.abs(s[0] * axis[0] + s[1] * axis[1]) * h[i], 0);
+      return Math.abs(gap[0] * axis[0] + gap[1] * axis[1]) < reach(mine, half) + reach(its, fixture.half);
+    });
+  });
+}
+
+/**
  * The roads to close: { at (the middle of the closed road), way (the heading leading off, [x, z]), half (how
  * far the road reaches either side), d (where it leaves the course, metres along), turn (how far off the
  * race's way it leads: 0 straight on, positive right) }.
@@ -91,10 +146,15 @@ export function roadsOff(g, lanes, line, start = 0, finish = line.length) {
         const a = g.nodes[from], b = g.nodes[next];
         const long = flat(a, b);
         const reach = lanes[g.roadOf[next]].half;
-        for (let s = 0; s < long; s++) {
+        const short = (by) => line.halfAt(by.d) + reach + CLEAR - by.off;
+        for (let s = Math.max(0, Math.ceil(DOWN - gone)); s < long;) {
           const at = [0, 1, 2].map((k) => a[k] + ((b[k] - a[k]) * s) / long);
-          const by = line.closest(at);
-          if (gone + s >= DOWN && by.off > line.halfAt(by.d) + reach + CLEAR) { found = { at, way: to(a, b), half: reach, d: here.d, turn }; break; }
+          // Clear of the course round this junction first: looking along all of it for every metre is slow.
+          let by = short(line.closest(at, here.d, REACH));
+          if (by < 0) by = short(line.closest(at));
+          if (by < 0) { found = { at, way: to(a, b), half: reach, d: here.d, turn }; break; }
+          // Short by some metres, it can't be clear before as many more.
+          s += Math.max(1, Math.floor(by));
         }
         gone += long;
         const ahead = to(a, b);
@@ -109,9 +169,15 @@ export function roadsOff(g, lanes, line, start = 0, finish = line.length) {
   return out;
 }
 
-/** Every piece to put up: { piece ("closed", "left", "right" or "finish"), at, heading }. */
-export function dressingOf(g, lanes, line, course) {
-  const closed = roadsOff(g, lanes, line, course.start, course.closed ? line.length : course.finish);
+/**
+ * Every piece to put up: { piece (a name in `FEET`), at, heading }. `fixtures` are the permanent pieces already
+ * there, { fills ("barrier", "kerb", "board", "arch" or "nothing"), at, heading, half }: one leaves out the whole
+ * slot it fills, and whatever would stand in it; beside a drop, only the lengths of barrier it covers. `ground` answers the height under [x, y, z], null for none;
+ * without it, no drop is looked for.
+ */
+export function dressingOf(g, lanes, line, course, fixtures = [], ground = null) {
+  const last = course.closed ? line.length : course.finish;
+  const closed = roadsOff(g, lanes, line, course.start, last);
   const out = [];
   for (const c of closed) {
     const n = Math.max(1, Math.ceil((2 * c.half) / PIECE));
@@ -132,6 +198,12 @@ export function dressingOf(g, lanes, line, course) {
   }
   // A loop finishes where it starts.
   const finish = course.closed ? course.start : course.finish;
-  out.push({ piece: "finish", at: line.at(finish), heading: facing(line.headingAt(finish)) });
-  return out;
+  const arch = { piece: "finish", at: line.at(finish), heading: facing(line.headingAt(finish)) };
+  const over = (f) => f.fills === "arch" && flat(f.at, arch.at) < AT_FINISH && line.closest(f.at).off < OVER_ROAD;
+  if (!fixtures.some(over)) out.push(arch);
+  // Barriers and boards give way to the pieces above, which say where the course goes.
+  const signs = out.flatMap((p) => FEET[p.piece].map(({ x, half }) => ({ at: [p.at[0] + Math.cos(p.heading) * x, p.at[1], p.at[2] - Math.sin(p.heading) * x], heading: p.heading, half })));
+  out.push(...edgesOf(g, lanes, line, course.closed ? 0 : course.start, last, fixtures, ground).filter((p) => !signs.some((s) => inFixture(p, s))));
+  // One that guards a drop may touch the end of a permanent barrier, so there is no gap between them.
+  return out.filter((p) => !fixtures.some((f) => !(p.guards && f.fills === "barrier") && inFixture(p, f)));
 }

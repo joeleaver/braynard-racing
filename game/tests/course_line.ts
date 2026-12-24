@@ -107,9 +107,10 @@ test("the next corner is told of round a loop's end too, and never one behind on
 });
 
 test("a loop's finish arch stands at its start", () => {
-  const roads = [circle(60)];
+  // Wide enough to be taken flat out, so nothing stands along it.
+  const roads = [circle(100)];
   const g = buildGraph(roads);
-  const line = courseLine(g, lanesOf(roads), [0.2, 0.5, 0.8].map((t) => [60 * Math.cos(t * 2 * Math.PI), 0, 60 * Math.sin(t * 2 * Math.PI)]), true);
+  const line = courseLine(g, lanesOf(roads), [0.2, 0.5, 0.8].map((t) => [100 * Math.cos(t * 2 * Math.PI), 0, 100 * Math.sin(t * 2 * Math.PI)]), true);
   const up = dressingOf(g, lanesOf(roads), line, { start: 40, closed: true });
   expect(up.map((p) => p.piece)).toEqual(["finish"]);
   close(line.closest(up[0].at).d, 40, 0.5);
@@ -133,7 +134,7 @@ test("roads leading off the course are closed, the way in and the way it goes ar
   for (const c of shut) expect(line.closest(c.at).off).toBeGreaterThan(8);
 });
 
-test("an arrow board stands beyond the corner, and nothing that is put up is on the course", () => {
+test("an arrow board stands beyond the corner, and nothing solid that is put up is on the course", () => {
   const line = right();
   const up = dressingOf(buildGraph(CROSS), lanesOf(CROSS), line, { start: 40, finish: 300, closed: false });
   const boards = up.filter((p) => p.piece === "left" || p.piece === "right");
@@ -141,7 +142,7 @@ test("an arrow board stands beyond the corner, and nothing that is put up is on 
   expect(boards[0].piece).toBe("right");
   expect(boards[0].at[2]).toBeLessThan(-8);
   expect(up.filter((p) => p.piece === "finish").length).toBe(1);
-  for (const p of up) if (p.piece !== "finish") expect(line.closest(p.at).off).toBeGreaterThan(5);
+  for (const p of up) if (p.piece !== "finish" && p.piece !== "kerb") expect(line.closest(p.at).off).toBeGreaterThan(5);
 });
 
 test("the grid is two abreast behind the line, the front row first", () => {

@@ -15,7 +15,7 @@ pw.defineComponent("road_race", {
   firstFinish: pw.float(0, { unit: "s", doc: "The race's clock when the first racer finished, 0 until then." }),
   // Counted afresh from the world every tick (systems/race_finish.ts), to see that a race leaves nothing behind.
   karts: pw.int(0, { group: "Tally", doc: "Karts in the world that no player drives." }),
-  pieces: pw.int(0, { group: "Tally", doc: "Closed roads, arrow boards and arches standing for a race." }),
+  pieces: pw.int(0, { group: "Tally", doc: "Closed roads, barriers, arrow boards and the other pieces standing for a race." }),
   hearing: pw.int(0, { group: "Tally", doc: "Players who hear the race song." }),
   waiting: pw.int(0, { group: "Tally", doc: "Players at a start area who can't start its race now, and are told why." }),
   paid: pw.int(0, { group: "Tally", doc: "Prize money paid in this race, or the last one." }),

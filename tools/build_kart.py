@@ -96,7 +96,9 @@ Spec (paths relative to the spec file):
             bilge, thickness: a clinker-built boat hull with a transom stern and a pointed bow
     slab    centre, axis, size [length, width, thickness], roll: a flat rounded slab, e.g. an oar blade
     leaf    base, along (the way it sets off), up, length, width, droop (degrees bent over by its tip), fold, outline
-            "leaf" | "blade" (grass) | "petal"; bloom  centre, axis, rings [{count, inner, length, width, rise,
+            "leaf" | "blade" (grass) | "petal". With "path" [[x, y, z], ...] in place of base, along and length it is a limp
+            strand lying along those points, such as seaweed: side (the way its width runs), width, ruffle (degrees its
+            edges rock), fold, steps (default 14); bloom  centre, axis, rings [{count, inner, length, width, rise,
             droop, lift}, ...]: a flower head. Both are crisp, thin and closed; give them "keep": true
     turned  centre, axis, profile [[t, r], ...] (t along the axis): a lathe-turned shape such as a churn or bell
             "segments" round it (default 40). "crisp": true ships it as drawn, unsmoothed, its flat faces flat.

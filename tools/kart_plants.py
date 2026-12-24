@@ -3,10 +3,13 @@
 They are modelled at shipping detail: closed, thin shapes with a real fold down the middle, so they stay crisp
 in the game and need no transparent textures.
 """
+import bisect
 import math
 
 import bmesh
 from mathutils import Matrix, Vector
+
+import kart_sweeps
 
 OUTLINES = {  # half-width along the length, as a share of the leaf's widest
     "blade": [(0, 0.62), (0.3, 0.95), (0.6, 1.0), (0.84, 0.62), (1, 0.0)],
@@ -43,8 +46,42 @@ def add_leaf(bm, base, along, up, length, width, droop=0.0, fold=0.3, thickness=
         bm.faces.new(rows[-1])
 
 
+def add_strand(bm, path, side, width, ruffle=0.0, fold=0.12, thickness=0.003, steps=14):
+    """Add one limp strand (seaweed, a wilted leaf) that lies along path, tapering at both ends. side is the way its width
+    runs; ruffle (degrees) is how far its edges rock from side to side along it."""
+    pts = [Vector(q) for q in kart_sweeps.smooth(path, False, 6)]
+    far = kart_sweeps.lengths(pts)
+    rows = []
+    for k in range(steps + 1):
+        t = k / steps
+        want = t * far[-1]
+        i = min(max(bisect.bisect_right(far, want) - 1, 0), len(pts) - 2)
+        at = pts[i].lerp(pts[i + 1], (want - far[i]) / max(far[i + 1] - far[i], 1e-9))
+        along = (pts[min(i + 2, len(pts) - 1)] - pts[max(i - 1, 0)]).normalized()
+        across = Vector(side) - along * along.dot(Vector(side))
+        across = Matrix.Rotation(math.radians(ruffle) * math.sin(t * 17), 3, along) @ across.normalized()
+        face = across.cross(along).normalized()
+        half = width / 2 * min(1.0, 0.25 + 5 * t, 6 * (1 - t) ** 0.8) * (1 + 0.13 * math.sin(t * 31))
+        if half < 1e-5:
+            rows.append([bm.verts.new(at)])
+            continue
+        lift = face * (half * 2 * fold)
+        rows.append([bm.verts.new(at - across * half + lift), bm.verts.new(at + face * thickness / 2),
+                     bm.verts.new(at + across * half + lift), bm.verts.new(at - face * thickness / 2)])
+    for a, b in zip(rows, rows[1:]):
+        for k in range(4):
+            n = (k + 1) % 4
+            bm.faces.new([a[k], a[n], b[0]] if len(b) == 1 else [a[k], a[n], b[n], b[k]])
+    bm.faces.new(rows[0][::-1])
+
+
 def leaf(p):
     bm = bmesh.new()
+    if p.get("path"):
+        add_strand(bm, p["path"], p["side"], p["width"], p.get("ruffle", 0.0), p.get("fold", 0.12),
+                   p.get("thickness", 0.003), p.get("steps", 14))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        return bm
     add_leaf(bm, p["base"], p["along"], p.get("up", (0, 0, 1)), p["length"], p["width"], p.get("droop", 0.0),
              p.get("fold", 0.3), p.get("thickness", 0.003), p.get("outline", "leaf"))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)

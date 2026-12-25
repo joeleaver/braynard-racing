@@ -4,7 +4,8 @@
 import { ROCKET, EGG, RULES } from "../data/items";
 import { courseAt } from "../data/courses";
 import { KARTS } from "./driver";
-import { MINE, away, button, drive, driveToFinish, give, has, heading, kart, pullIn, race, say, tap, turned } from "./race_driver";
+import { LAST_STRAIGHT, getTo } from "./hazard_steps";
+import { MINE, away, button, drive, give, has, heading, kart, pullIn, race, say, tap, turned } from "./race_driver";
 
 const BALES = "Fixture: hay bales";
 const cob = (game) => game.object("Item: corn-cob rocket");
@@ -83,12 +84,16 @@ test("a kart that crosses the finish backwards in a spin finishes it and drives 
   say(game, "start");
   const course = courseAt(1), long = course.finish - course.start;
   const past = () => (kart(game, "progress") - 1) * long;
-  let laid = false;
+  // Alone, and set down near the end: a kart a rival has just hit is safe, and an egg can't spin it.
+  getTo(game, LAST_STRAIGHT);
+  game.hold(1, "drive", "stick", [0, 1]);
+  for (let i = 0; i < 600 && past() < -12.5; i++) game.run(1);
+  expect(past()).toBeGreaterThanOrEqual(-12.5);
+  expect(has(game, "safe")).toBe(0);
   // An egg put 7 m ahead of the kart, a few metres short of the line.
-  driveToFinish(game, () => {
-    if (!laid && past() > -12.5) { laid = true; game.say(1, "dev", { what: "spawn", place: "Item: egg" }); }
-    return false;
-  });
+  game.say(1, "dev", { what: "spawn", place: "Item: egg" });
+  for (let i = 0; i < 300 && kart(game, "finished") === 0; i++) game.run(1);
+  game.hold(1, "drive", "stick", [0, 0]);
   console.log(`over the line at ${kart(game, "speed").toFixed(1)} m/s along its nose, ${has(game, "spun").toFixed(2)} s of its spin left`);
   expect(kart(game, "finished")).toBeGreaterThan(0);
   expect(kart(game, "speed")).toBeLessThan(-1);

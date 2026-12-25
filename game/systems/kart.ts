@@ -7,6 +7,8 @@
 // Runs in `act`, before physics, reading the world the last step left.
 
 import { RACING, ROAM } from "./state";
+import { RULES } from "../data/items";
+import { spinFrom } from "./item_rules";
 
 const K = pw.component("kart");
 const R = Object.fromEntries(
@@ -16,6 +18,10 @@ const R = Object.fromEntries(
     "stability", "wheelbase", "turnGrip", "airLevel", "airDamp", "groundLevel", "groundDamp",
     "driftDir", "charge", "tier", "boost", "held", "airborne", "speed", "steerAsk", "gasAsk", "brakeAsk", "driftAsk", "clock", "startDelay", "phase", "parked"].map((n) => [n, K.property(n)]),
 );
+const spun = pw.field("kart_items", "spun");
+const spinYaw = pw.field("kart_items", "spinYaw");
+/** The fastest a spin turns a kart, in radians a second. */
+const SPIN_MOST = 16;
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
 
@@ -35,10 +41,13 @@ pw.registerSystem("kart", { includeComponents: ["kart", "vehicle", "rigid_body"]
     // whatever its driver asks.
     const phase = g("phase");
     const waiting = g("parked") === 1 || (phase !== ROAM && (phase !== RACING || g("clock") < g("startDelay")));
-    const sx = waiting ? 0 : g("steerAsk");
-    const throttle = waiting ? 0 : g("gasAsk");
-    const braking = waiting ? 1 : g("brakeAsk");
-    const holding = !waiting && g("driftAsk") > 0;
+    // Hit by an item, it goes round once with nobody at the wheel (systems/items.ts).
+    const spin = kart.get(spun);
+    const out = spin > 0;
+    const sx = waiting || out ? 0 : g("steerAsk");
+    const throttle = waiting || out ? 0 : g("gasAsk");
+    const braking = waiting ? 1 : out ? 0 : g("brakeAsk");
+    const holding = !waiting && !out && g("driftAsk") > 0;
 
     const rot = kart.get(rotation);
     const forward = pw.rotateVector([0, 0, -1], rot);
@@ -61,7 +70,7 @@ pw.registerSystem("kart", { includeComponents: ["kart", "vehicle", "rigid_body"]
     let boost = Math.max(0, g("boost") - dt);
     // Braking ends a boost: a driver who comes out of a drift too hot and brakes loses the mini-turbo,
     // not the corner, so a clumsy drift costs little.
-    if (braking > 0.5 && !waiting) boost = 0;
+    if ((braking > 0.5 && !waiting) || out) boost = 0;
     if (ground !== null && ground.surface === "boost") boost = Math.max(boost, g("padBoost"));
     const top = g("topSpeed") * (grass ? g("grassSpeed") : 1) + (boost > 0 ? g("boostSpeed") : 0);
     let engine = 0;
@@ -80,8 +89,8 @@ pw.registerSystem("kart", { includeComponents: ["kart", "vehicle", "rigid_body"]
     // The drift: held with a direction at speed, it hops in. Held, the wheels stay turned into the
     // corner (the stick only tightens or opens it), the tail is swung out, and sparks build. Let go,
     // and the tier reached is a mini-turbo.
-    let dir = g("driftDir");
-    let charge = g("charge");
+    let dir = out ? 0 : g("driftDir");
+    let charge = out ? 0 : g("charge");
     const pressed = holding && g("held") === 0;
     if (dir === 0 && pressed && onGround && speed > g("driftMinSpeed") && Math.abs(sx) > 0.3) {
       dir = sx > 0 ? 1 : -1;
@@ -145,7 +154,7 @@ pw.registerSystem("kart", { includeComponents: ["kart", "vehicle", "rigid_body"]
     // engine eases while the tail is sliding. A slide that starts is caught rather than growing into a
     // spin — the difference between a kart that is fun at the limit and one that is mostly backwards.
     // (Turning left is positive about the kart's up, as the steer is.)
-    if (dir === 0 && onGround && Math.abs(speed) > 2) {
+    if (dir === 0 && !out && onGround && Math.abs(speed) > 2) {
       const yawRate = dot(body.angularVelocity, up);
       // What the steering asks for, but no more than the tyres can hold: full lock at speed asks for
       // a turn several times beyond the grip, and a kart that tried would spin. Past the grip, it
@@ -199,6 +208,18 @@ pw.registerSystem("kart", { includeComponents: ["kart", "vehicle", "rigid_body"]
       const going = Math.hypot(v[0], v[1], v[2]);
       const along = going > 2 ? [v[0] / going, v[1] / going, v[2] / going] : forward;
       body.applyForce([along[0] * f, along[1] * f, along[2] * f]);
+    }
+
+    if (out) {
+      // Turned as far round as the spin should be by the next tick, and slowed to the share of its speed a hit leaves.
+      const nose = Math.atan2(-forward[0], -forward[2]);
+      const off = kart.get(spinYaw) + spinFrom(spin - dt) - nose;
+      const rate = clamp(Math.atan2(Math.sin(off), Math.cos(off)) / dt, -SPIN_MOST, SPIN_MOST);
+      const w = body.angularVelocity;
+      const now = dot(w, up);
+      body.angularVelocity = [0, 1, 2].map((c) => w[c] + up[c] * (rate - now));
+      const keep = RULES.slowed ** (dt / RULES.spin);
+      body.velocity = [v[0] * keep, v[1], v[2] * keep];
     }
 
     kart.vehicle.engineForce = engine;

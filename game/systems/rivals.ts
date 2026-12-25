@@ -5,7 +5,8 @@
 // player's, so a rival drives the same kart by the same rules. A kart a player picked is theirs; every
 // other kart in the race is a rival.
 //
-// It is not a perfect driver. Its hands wander off the aim a little (a slow random drift, not a
+// With nothing in its item slot it moves over for a feed sack ahead (systems/items.ts has the rest of what it does
+// with items). It is not a perfect driver. Its hands wander off the aim a little (a slow random drift, not a
 // jitter), and now and then it makes a mistake: it brakes late for a corner, or lets a drift go before
 // the sparks were worth it. Its style is its own: how far it cuts into a corner, how keen it is to
 // drift, and whether it swerves into a kart alongside. `Math.random` is the run's own seeded stream,
@@ -16,16 +17,20 @@ import { dev, FIELD } from "./state";
 import { colourOf, rivalsObey, stopLines } from "./signals";
 import { turnOf } from "./course_line";
 import { placeOn } from "./race_line";
+import { field } from "./items_field";
+import { laneForSack } from "./item_rules";
 
 const K = pw.component("kart");
 const V = pw.component("rival");
 const k = Object.fromEntries(
-  ["steerAsk", "gasAsk", "brakeAsk", "driftAsk", "respawnAsk", "laps", "human", "topSpeed", "driftMinSpeed", "driftDir", "speed", "clock", "startDelay", "tierBlue", "course", "finished", "place", "parked", "progress"].map((n) => [n, K.property(n)]),
+  ["steerAsk", "gasAsk", "brakeAsk", "driftAsk", "respawnAsk", "laps", "human", "topSpeed", "driftMinSpeed", "driftDir", "speed", "clock", "startDelay", "tierBlue", "course", "finished", "place", "parked", "progress", "boost", "boostSpeed"].map((n) => [n, K.property(n)]),
 );
 const r = Object.fromEntries(
   ["lane", "pace", "cornerGrip", "braking", "aim", "aimPerSpeed", "steering", "driftTurn", "stuckAfter", "stuck", "wanted",
     "cutCorners", "barge", "wobble", "mistakes", "shake", "lapse"].map((n) => [n, V.property(n)]),
 );
+const slot = pw.field("kart_items", "item");
+const spun = pw.field("kart_items", "spun");
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
 
@@ -108,6 +113,8 @@ const nearby = pw.sphere(3.5);
 const PARK_FIRST = 35;
 const PARK_GAP = 8;
 const PARK_BRAKING = 4;
+/** How hard a rival brakes for being over its pace, of 1: well under what ends a boost (systems/kart.ts). */
+const EASE = 0.15;
 
 /**
  * The stop line a rival is coming up to on its side of the road, if it must stop or slow for it: the
@@ -174,7 +181,10 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
     const [hx, hz] = line.headingAt(dAim);
     // Never nearer the road's edge than a kart's half width and a bit.
     const wide = Math.max(0.5, line.halfAt(dAim) - 1);
-    const lane = clamp(kart.get(r.lane) + kart.get(r.cutCorners) * clamp(corner.turned / 1.2, -1, 1), -wide, wide);
+    // With nothing in its slot, over to a feed sack coming up instead.
+    const sack = kart.get(k.course) > 0 && !done && kart.get(slot) === 0 && kart.get(k.driftDir) === 0
+      ? laneForSack(field.standing, near.d, near.offset, line.closed ? line.length : Infinity) : null;
+    const lane = clamp(sack ?? kart.get(r.lane) + kart.get(r.cutCorners) * clamp(corner.turned / 1.2, -1, 1), -wide, wide);
     const aimAt = [p[0] - hz * lane, p[1], p[2] + hx * lane];
     const to = [aimAt[0] - at[0], aimAt[1] - at[1], aimAt[2] - at[2]];
     const across = to[0] * right[0] + to[1] * right[1] + to[2] * right[2];
@@ -210,20 +220,23 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
       else lapse = 0.6 + Math.random() * 0.8;
     }
 
-    // How fast to go: the slowest of what it can carry through the corners ahead, allowing for the
-    // braking it takes to get down to each, and its pace on the straight.
+    // How fast to go: its pace on the straight, more in a boost, and no more than the road lets it, `limit`: the
+    // slowest of what it can carry through the corners ahead, allowing for the braking it takes to get down to
+    // each. It brakes hard for the road alone: over its pace on a clear straight, as when a boost has just run out,
+    // it eases down to it.
     const brakeRate = kart.get(r.braking);
-    let target = kart.get(k.topSpeed) * kart.get(r.pace);
+    const pace = kart.get(k.topSpeed) * kart.get(r.pace) + (kart.get(k.boost) > 0 ? kart.get(k.boostSpeed) : 0);
+    let limit = Infinity;
     const reach = 8 + Math.max(0, speed) * 1.6;
     const step = 2;
     let heading = line.headingAt(near.d);
     for (let s = step; lapse === 0 && s <= reach; s += step) {
       const next = line.headingAt(near.d + s);
       const radius = step / Math.max(Math.abs(turnOf(heading, next)), 1e-4);
-      target = Math.min(target, Math.sqrt(grip * radius + 2 * brakeRate * Math.max(0, s - step)));
+      limit = Math.min(limit, Math.sqrt(grip * radius + 2 * brakeRate * Math.max(0, s - step)));
       heading = next;
     }
-    target = Math.max(target, kart.get(k.driftMinSpeed) + 1);
+    limit = Math.max(limit, kart.get(k.driftMinSpeed) + 1);
 
     // Over a course's finish: on to its own place along the road beyond, the first home furthest, and stop.
     let toPark = Infinity;
@@ -233,9 +246,12 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
       // No further than the road goes on.
       const room = line.closed ? last : Math.min(last, line.length - near.start - near.lap - 5);
       toPark = room - (kart.get(k.place) - 1) * PARK_GAP - past;
-      target = Math.min(target, Math.sqrt(2 * PARK_BRAKING * Math.max(0, toPark)));
+      limit = Math.min(limit, Math.sqrt(2 * PARK_BRAKING * Math.max(0, toPark)));
     }
-    if (done && (toPark < 1 || speed < 0.5)) kart.set(k.parked, 1);
+    // Stopped short, behind another, it stays there. How fast it really goes, whichever way it faces: hit on the
+    // line, it crosses it backwards, and has its spin to finish first.
+    const v = kart.rigidBody.velocity;
+    if (done && (toPark < 1 || (Math.hypot(v[0], v[2]) < 0.5 && kart.get(spun) === 0))) kart.set(k.parked, 1);
 
     // The road's rules, where rivals obey them (systems/signals.ts: free roam, by the design's proposal):
     // stop before a red light, or an amber it can stop for; slow right down over a stop or give-way line.
@@ -243,7 +259,7 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
     if (kart.get(k.course) === 0 && rivalsObey()) {
       const line = lineAhead(at, forward, speed, brakeRate);
       if (line !== null) {
-        target = Math.min(target, line.cap);
+        limit = Math.min(limit, line.cap);
         held = line.held;
       }
     }
@@ -255,7 +271,7 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
     const drifting = kart.get(k.driftDir);
     const [nx, nz] = line.headingAt(near.d);
     const lined = Math.abs(turnOf(flat(forward), [nx, nz])) < 0.3;
-    let drift = 0;
+    let drift = 0, carve = 1;
     if (drifting !== 0) {
       const still = lookAlong(line, near.d, 16, 2, grip).turned * drifting;
       // In a drift the stick tightens or opens it: tighten when the aim point is further inside. Let go as
@@ -269,7 +285,7 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
       if (done) drift = 0;
       if (drift) steer = tighten * drifting;
       // A drift carves tighter than grip alone, so it can carry a little more speed.
-      if (drift) target *= 1.1;
+      if (drift) carve = 1.1;
     } else if (!done && lined && Math.abs(steer) > 0.35 && speed > kart.get(k.driftMinSpeed) + 3) {
       const whole = cornerFrom(line, near.d, 150);
       const way = Math.sign(whole.turned);
@@ -290,10 +306,13 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
       }
     }
 
-    // Throttle up to the speed it wants, brake down to it; never both, and off the throttle in a boost
-    // that is already too fast.
+    // Throttle up to the speed it wants, brake down to what the road lets it; never both. Over its pace it only
+    // touches the brake: a kart rolls so well that a boost's speed would last it to the next bend, and a hard
+    // brake would stop it short in front of whoever is behind.
+    limit *= carve;
+    const target = Math.min(pace * carve, limit);
     const gas = speed < target ? clamp((target - speed) * 0.6, 0, 1) : 0;
-    const brake = speed > target + 1 ? clamp((speed - target) * 0.4, 0, 1) : 0;
+    const brake = speed > limit + 1 ? clamp((speed - limit) * 0.4, 0, 1) : speed > target + 1 ? EASE : 0;
 
     // Lost: stopped, or a long way off the road, for too long once the race is on.
     let stuck = kart.get(r.stuck);

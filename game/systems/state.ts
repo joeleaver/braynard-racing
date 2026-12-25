@@ -44,6 +44,8 @@ export const dev = {
   sends: new Map(),
   /** Blueprints to place this tick, from the dev menu's Spawn page: { seat, name }, in front of that seat's kart. */
   spawns: [],
+  /** Items to give this tick, by seat, from the dev menu: counted from 1 in data/items.ts. */
+  items: new Map(),
   /** Each free camera's place this tick, by seat, for "the kart to the camera". */
   cameras: new Map(),
   /** Where each seat's kart is this tick: { at, heading } (systems/dev_hold.ts). */

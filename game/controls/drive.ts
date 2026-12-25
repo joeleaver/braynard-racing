@@ -7,6 +7,9 @@ pw.defineControls("drive", {
   gas: pw.axis(["pad:right-trigger"]),
   brake: pw.axis(["pad:left-trigger"]),
   drift: pw.button(["key:space", "key:shift", "pad:right-bumper", "pad:b"]),
+  // Uses the item in the slot; held, an egg or a carrot trails behind (systems/items.ts). E and the left bumper are the
+  // free camera's and the map's too: both have the kart's controls while they are open.
+  item: pw.button(["key:e", "key:f", "pad:x", "pad:left-bumper"]),
   respawn: pw.button(["key:r", "pad:back"]),
   // The pause menu (systems/menu.ts).
   menu: pw.button(["key:escape", "key:p", "pad:start"]),

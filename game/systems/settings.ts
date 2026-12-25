@@ -14,7 +14,7 @@ import { OPTIONS } from "../data/options";
 import { startOver } from "../data/save";
 
 /** The drive controls a player can rebind, in the order the screen lists them. */
-const REBINDABLE = ["stick", "gas", "brake", "drift", "respawn", "menu", "map"];
+const REBINDABLE = ["stick", "gas", "brake", "drift", "item", "respawn", "menu", "map"];
 
 /** What the driver asks for each seat this tick, when an option changes it: { drift, autoGas }. */
 export const driving = new Map();

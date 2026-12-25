@@ -97,7 +97,7 @@ const f = Object.fromEntries(
   ["menuOpen", "menuPage", "menuSub", "setSub", "opts", "confirmClear", "froze", "money", "statPlayed", "statDriven", "statBestDrift", "statBestAir", "statDrifts", "statTurbos", "eggs", "racerBits", "here", "racer", "raceCourse", "alone"].map((n) => [n, S.property(n)]),
 );
 const nameOf = S.text("name");
-const bindText = Object.fromEntries(["stick", "gas", "brake", "drift", "respawn", "menu", "map"].map((a) => [a, S.text(`bind${a[0].toUpperCase()}${a.slice(1)}`)]));
+const bindText = Object.fromEntries(["stick", "gas", "brake", "drift", "item", "respawn", "menu", "map"].map((a) => [a, S.text(`bind${a[0].toUpperCase()}${a.slice(1)}`)]));
 const player = pw.field("controls", "player");
 const heads = RACERS.map((r) => pw.image(`${r.name} headshot`));
 const TABS = ["Journal", "Map", "Scrapbook", "Racers", "Garage", "Friends", "Settings"];
@@ -106,6 +106,7 @@ const QUIT = 8;
 const KEYS = [
   ["Steer, throttle, brake", "WASD or the arrows · left stick and triggers"],
   ["Drift (let go for a mini-turbo)", "Space or Shift · right bumper or B"],
+  ["Use an item (hold to keep an egg or a carrot behind you)", "E or F · X or left bumper"],
   ["Back on the road", "R · Back"],
   ["County map", "M · Y"],
   ["Radio station", "the , and . keys · d-pad left and right"],
@@ -232,7 +233,7 @@ function sheet(title, lines, buttons = []) {
 
 // Settings: five sections down the side, the chosen one beside them.
 const SECTIONS = ["Controls", "Sound", "Picture", "Accessibility", "Game"];
-const ACTIONS = { stick: "Steer and throttle", gas: "Throttle", brake: "Brake", drift: "Drift", respawn: "Back on the road", menu: "This menu", map: "County map" };
+const ACTIONS = { stick: "Steer and throttle", gas: "Throttle", brake: "Brake", drift: "Drift", item: "Use an item", respawn: "Back on the road", menu: "This menu", map: "County map" };
 const SLOTS = { up: "forward", down: "back", left: "left", right: "right" };
 const PRESETS = [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["ultra", "Ultra"]];
 const set = (what, key = "", n = 0) => pw.emit("setting", { what, key, n });

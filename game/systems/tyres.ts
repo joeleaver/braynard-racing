@@ -10,13 +10,15 @@ const driftSlideGrip = T.property("driftSlideGrip");
 const peak = pw.field("wheel", "sideways_peak_grip");
 const slide = pw.field("wheel", "sideways_slide_grip");
 const driftDir = pw.field("kart", "driftDir");
+const spun = pw.field("kart_items", "spun");
 const share = pw.field("kart_build", "grip");
 
 pw.registerSystem("tyres", { includeComponents: ["tyre", "wheel"] }, ({ objects }) => {
   for (const tyre of objects) {
     const kart = tyre.get(kartOf);
     const here = kart !== null && kart.exists;
-    const drifting = here && kart.get(driftDir) !== 0;
+    // A kart an item has hit slides round on its drift grip too.
+    const drifting = here && (kart.get(driftDir) !== 0 || kart.get(spun) > 0);
     const k = here ? kart.get(share) || 1 : 1;
     tyre.set(peak, tyre.get(drifting ? driftGrip : grip) * k);
     tyre.set(slide, tyre.get(drifting ? driftSlideGrip : slideGrip) * k);

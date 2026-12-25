@@ -5,19 +5,20 @@
 // Runs in `react`, after systems/laps.ts has said who finished this tick and systems/music.ts who hears the song.
 import { drivenKart } from "./players";
 import { RACING } from "./state";
+import { field } from "./items_field";
 import { courseAt, earned } from "../data/courses";
 import { addMoney, keepRecord, recordOn } from "../data/save";
 
 const fieldsOf = (component, names) => Object.fromEntries(names.map((n) => [n, component.property(n)]));
 const s = fieldsOf(pw.component("seat"), ["raceCourse", "racePrize", "raceMedal", "raceBest", "raceNew", "raceBlocked", "raceHeard", "phase"]);
 const k = fieldsOf(pw.component("kart"), ["course", "phase", "finished", "place"]);
-const r = fieldsOf(pw.component("road_race"), ["stage", "karts", "pieces", "hearing", "waiting", "paid", "record"]);
+const r = fieldsOf(pw.component("road_race"), ["stage", "karts", "pieces", "sacks", "empty", "loose", "hearing", "waiting", "paid", "record"]);
 const player = pw.field("controls", "player");
 /** The stage of a race gathering on its grid (components/road_race.ts). */
 const GATHER = 1;
 
 /** This tick's counts, for the card. */
-const now = { karts: 0, pieces: 0, hearing: 0, waiting: 0, paid: 0, record: 0 };
+const now = { karts: 0, pieces: 0, sacks: 0, empty: 0, loose: 0, hearing: 0, waiting: 0, paid: 0, record: 0 };
 
 pw.registerSystem("road race finishes", { phase: "react", includeComponents: ["seat", "controls"] }, ({ objects }) => {
   for (const key of Object.keys(now)) now[key] = 0;
@@ -55,7 +56,8 @@ pw.registerSystem("road race pieces", { phase: "react", includeComponents: ["rac
 
 pw.registerSystem("road race tally", { phase: "react", includeComponents: ["road_race"] }, ({ objects }) => {
   for (const o of objects) {
-    for (const key of ["karts", "pieces", "hearing", "waiting"]) if (o.get(r[key]) !== now[key]) o.set(r[key], now[key]);
+    Object.assign(now, { sacks: field.sacks, empty: field.empty, loose: field.loose });
+    for (const key of ["karts", "pieces", "sacks", "empty", "loose", "hearing", "waiting"]) if (o.get(r[key]) !== now[key]) o.set(r[key], now[key]);
     if (o.get(r.stage) === GATHER) for (const key of ["paid", "record"]) o.set(r[key], 0);
     if (now.paid > 0) o.set(r.paid, o.get(r.paid) + now.paid);
     if (now.record > 0) o.set(r.record, now.record);

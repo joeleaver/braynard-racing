@@ -8,6 +8,9 @@ import { dev } from "./state";
 
 const K = pw.component("kart");
 const ask = Object.fromEntries(["steerAsk", "gasAsk", "brakeAsk", "driftAsk", "respawnAsk"].map((n) => [n, K.property(n)]));
+const itemAsk = pw.field("kart_items", "ask");
+const itemHeld = pw.field("kart_items", "held");
+const spun = pw.field("kart_items", "spun");
 const human = K.property("human");
 const speed = K.property("speed");
 const reset = ["boost", "driftDir", "charge", "held", "penalty", "rolledFor"].map((n) => K.property(n));
@@ -79,5 +82,17 @@ pw.registerSystem("dev hold", { includeComponents: ["kart", "controls", "rigid_b
     kart.rigidBody.angularVelocity = [0, 0, 0];
     kart.set(rotation, pw.axisAngle([0, 1, 0], heading));
     for (const r of reset) kart.set(r, 0);
+  }
+});
+
+// The same for what a kart holds, apart: a kart in a scene of its own may hold no items.
+pw.registerSystem("dev hold: items", { includeComponents: ["kart", "kart_items", "controls"] }, ({ objects }) => {
+  for (const kart of objects) {
+    const seat = kart.get(player);
+    if (seat === 0) continue;
+    // An item held behind the kart stays there, and nothing is used.
+    if (dev.holding.has(seat) && kart.get(human) === seat) kart.set(itemAsk, kart.get(itemHeld) > 0 ? 1 : 0);
+    // Sent somewhere in the middle of a hit's spin, it is done spinning.
+    if (dev.sends.has(seat)) kart.set(spun, 0);
   }
 });

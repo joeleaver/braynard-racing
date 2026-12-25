@@ -77,6 +77,7 @@ pw.defineComponent("kart", {
   lost: doing(0, "On a course, seconds it has been off the road; past the limit it is put back."),
   inMenu: pw.int(0, { group: "Doing", doc: "1 while its player has the pause menu open, so the race's HUD keeps out of its way." }),
   parked: pw.int(0, { group: "Doing", doc: "1 once the game has pulled it up after a course's finish: it sits on its brakes." }),
+  putBack: pw.int(0, { group: "Doing", doc: "1 on the tick it is put back on the road, for whatever else has to stop with it." }),
   turn: pw.int(0, { group: "Doing", doc: "On a course, the next corner it turns at, for the HUD: 1 a bear, 2 a turn, 3 a sharp one, negative left; 0 with none near." }),
   turnIn: doing(0, "How far off that corner is, in metres."),
   rolledFor: doing(0, "Seconds it has been rolled without counting yet."),

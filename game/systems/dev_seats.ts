@@ -7,6 +7,7 @@
 //
 // Runs in `act`, after the grid.
 import { dev, seats } from "./state";
+import { ITEMS } from "../data/items";
 import { spotOf, addMoney, unlockAll, startOver } from "../data/save";
 
 const P = pw.component("place");
@@ -105,7 +106,8 @@ pw.registerSystem("dev seats", { includeComponents: ["seat", "controls"], events
         pw.changeScene(dev.scene);
       } else if (what === "spawn" && e.place !== "") {
         dev.spawns.push({ seat: n, name: e.place });
-      } else if (what === "money") addMoney(n, e.n);
+      } else if (what === "item") dev.items.set(n, Math.max(1, Math.min(ITEMS.length, Math.round(e.n))));
+      else if (what === "money") addMoney(n, e.n);
       else if (what === "unlock") unlockAll(n);
       // Where the kart is now is known after physics: systems/save.ts saves it then.
       else if (what === "spot") saveNow.add(n);

@@ -4,7 +4,7 @@
 // race moves on (the host starts it; it ends when every kart is in), the grid hands each kart to a
 // player or the game, each kart is fitted with its effects and its driver's build and takes the handling
 // that gives (systems/kart_build.ts), the drivers ask (a player through their controls, a rival by reading the
-// track), the kart turns those asks into the Vehicle's engine, brake and steer and its drift and
+// track), a county race's items are taken, used and hit (systems/items.ts), the kart turns those asks into the Vehicle's engine, brake and steer and its drift and
 // boost, and the tyres take the grip the drift gives them. In the open world (a Free Roam card) there is no
 // lobby: each player drives their own kart (spawned from their racer's base kart while they're here, systems/players.ts), put back at the safe spot their save keeps (systems/save.ts),
 // and the dev menu's tools (systems/dev_seats.ts, world.ts, dev_hold.ts, dev_view.ts) sit alongside. The sky runs
@@ -35,8 +35,12 @@ import "./systems/clouds";
 import "./systems/cloud_light";
 import "./systems/driver";
 import "./systems/signals";
+import "./systems/items_field";
+import "./systems/feed_sacks";
 import "./systems/rivals";
 import "./systems/dev_hold";
+import "./systems/loose_items";
+import "./systems/items";
 import "./systems/kart";
 import "./systems/tyres";
 import "./systems/dust";

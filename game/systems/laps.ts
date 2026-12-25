@@ -19,8 +19,9 @@ import { placeOn } from "./race_line";
 const K = pw.component("kart");
 const R = Object.fromEntries(
   ["laps", "progress", "lastT", "raceTime", "lapStart", "lastLap", "bestLap", "finished", "boost", "driftDir", "charge", "clock", "startDelay", "place", "respawnAsk", "lapsDone",
-    "rollTilt", "rollAfter", "rollPenalty", "rolledFor", "penalty", "phase", "course", "checks", "lost", "turn", "turnIn"].map((n) => [n, K.property(n)]),
+    "rollTilt", "rollAfter", "rollPenalty", "rolledFor", "penalty", "phase", "course", "checks", "lost", "turn", "turnIn", "putBack"].map((n) => [n, K.property(n)]),
 );
+const spun = pw.field("kart_items", "spun");
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
 
@@ -129,6 +130,7 @@ pw.registerSystem("laps", { phase: "react", includeComponents: ["kart", "rigid_b
       kart.set(R.penalty, 0);
       kart.set(R.rolledFor, 0);
       kart.set(R.lost, 0);
+      kart.set(R.putBack, 1);
     }
   }
 
@@ -143,5 +145,14 @@ pw.registerSystem("laps", { phase: "react", includeComponents: ["kart", "rigid_b
       return b.get(R.progress) - a.get(R.progress);
     });
     racers.forEach((kart, i) => kart.set(R.place, i + 1));
+  }
+});
+
+// A kart put back on the road in the middle of a hit's spin is done spinning: it would go on round, and end on the
+// heading it had before. Nothing hits it for as long as it would have been safe anyway. Straight after the laps.
+pw.registerSystem("laps: spins", { phase: "react", includeComponents: ["kart", "kart_items"] }, ({ objects }) => {
+  for (const kart of objects) if (kart.get(R.putBack) === 1) {
+    kart.set(R.putBack, 0);
+    kart.set(spun, 0);
   }
 });

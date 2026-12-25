@@ -7,6 +7,8 @@ const R = Object.fromEntries(["distance", "height", "lookHeight", "lookAhead", "
 const targetOf = pw.object("chaseCamera", "target");
 const seatOf = pw.object("chaseCamera", "seat");
 const seatKart = pw.object("seat", "kart");
+const spun = pw.field("kart_items", "spun");
+const spinYaw = pw.field("kart_items", "spinYaw");
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
 
@@ -39,7 +41,8 @@ pw.registerSystem("chase camera", { phase: "react", includeComponents: ["chaseCa
     const g = (n) => cam.get(R[n]);
     const at = kart.get(position);
     const nose = pw.rotateVector([0, 0, -1], kart.get(rotation));
-    const heading = Math.atan2(-nose[0], -nose[2]);
+    // A kart spun round by an item is watched from where it was headed.
+    const heading = kart.get(spun) > 0 ? kart.get(spinYaw) : Math.atan2(-nose[0], -nose[2]);
     // A kart put somewhere else (onto a race's grid, back on the road) takes the camera with it at once.
     const was = cam.get(position);
     const first = g("placed") === 0 || Math.hypot(at[0] - was[0], at[1] - was[1], at[2] - was[2]) > g("distance") + JUMP;

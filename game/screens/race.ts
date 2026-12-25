@@ -6,17 +6,21 @@
 //   blue). It needs no map, so it works on any course.
 // - On a course over the county's roads: its name before the countdown, the next turn under the compass
 //   strip, and, for a point-to-point one, its checkpoints where the lap goes.
+// - On a course, the item slot, top left (data/item_slot.ts).
 // - The countdown in the middle, then nothing there but short notices (flipped, finished).
 // Sparks and boosts show at the kart in the world, not here. Speed is off.
 // The numerals are drawn with CSS (data/hud.ts).
 import { box, label, image, styles } from "@pw/ui";
 import { RACERS } from "../data/racers";
 import { courseAt, lapsOf } from "../data/courses";
+import { RULES } from "../data/items";
 import { far, numerals, ordinal, turnArrow, NUMERAL_CSS } from "../data/hud";
+import { itemSlot, ITEM_SLOT_CSS } from "../data/item_slot";
 
 const display = pw.font("Lilita One");
 styles(`
 ${NUMERAL_CSS}
+${ITEM_SLOT_CSS}
 .racehud { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; font-family: ${display}; }
 .hudplace { position: absolute; right: 40px; bottom: 26px; transform: skewX(-9deg); }
 .hudlap { position: absolute; left: 36px; bottom: 34px; display: flex; flex-direction: row; align-items: center; gap: 12px; padding: 8px 18px 10px 14px; border-radius: 14px; background: linear-gradient(180deg, #1F2A22E6, #0E1510E6); box-shadow: inset 0 0 0 2px #FFFFFF2E, 0 5px 0 #0008; transform: skewX(-12deg); }
@@ -42,6 +46,8 @@ ${NUMERAL_CSS}
 const K = pw.component("kart");
 const [laps, progress, finished, place, clockOf, startDelay, phase, racerOf, human, penalty, courseOf, checks, turn, turnIn, lost, inMenu] =
   ["laps", "progress", "finished", "place", "clock", "startDelay", "phase", "racer", "human", "penalty", "course", "checks", "turn", "turnIn", "lost", "inMenu"].map((n) => K.property(n));
+const I = pw.component("kart_items");
+const [item, reel, held] = ["item", "reel", "held"].map((n) => I.property(n));
 const heads = RACERS.map((r) => pw.image(`${r.name} headshot`));
 const draw = numerals();
 const BAR_X = 30;
@@ -75,7 +81,7 @@ function raceBar(karts, me) {
   return box({ class: "bar" }, [box({ class: "barline" }, []), ...ticks, box({ class: "barflag" }, [flag()]), ...placed.map((p) => p.el)]);
 }
 
-pw.screen("race", { includeComponents: [K], anchor: "fill" }, ({ seat, objects }) => {
+pw.screen("race", { includeComponents: [K, I], anchor: "fill" }, ({ seat, objects }) => {
   // The karts in the same race as yours: the track's, or the ones on your course (the rest are roaming).
   const kart = seat.objects[0];
   if (kart?.get(inMenu) === 1) return [];
@@ -94,6 +100,7 @@ pw.screen("race", { includeComponents: [K], anchor: "fill" }, ({ seat, objects }
   const course = courseAt(on);
   const count = lapsOf(course) !== null ? `${lap}/${total}` : `${kart.get(checks)}/${course.checkpoints.length}`;
   out.push(box({ class: "hudlap" }, [flag(), draw(count, "cream", 44)]));
+  if (course !== undefined && !done) out.push(itemSlot(kart.get(item), kart.get(reel), kart.get(held) >= RULES.hold));
   if (kart.get(place) > 0) out.push(box({ class: "hudplace" }, [draw(ordinal(kart.get(place)), "gold", 150, 0.42)]));
 
   const toGo = kart.get(startDelay) - kart.get(clockOf);

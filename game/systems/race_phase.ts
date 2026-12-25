@@ -20,4 +20,5 @@ pw.registerSystem("race phase", { includeComponents: ["race"] }, ({ objects }) =
   dev.kartAt.clear();
   dev.places = [];
   dev.spawns = [];
+  dev.items.clear();
 });

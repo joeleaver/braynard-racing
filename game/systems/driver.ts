@@ -11,6 +11,12 @@ const brake = pw.action("drive", "brake");
 const drift = pw.action("drive", "drift");
 const respawn = pw.action("drive", "respawn");
 
+const item = pw.action("drive", "item");
+const itemAsk = pw.field("kart_items", "ask");
+const itemBack = pw.field("kart_items", "back");
+/** The stick pulled back this far throws an item behind. */
+const BACK = -0.5;
+
 const human = K.property("human");
 
 pw.registerSystem("driver", { includeComponents: ["kart", "controls"] }, ({ objects }) => {
@@ -27,5 +33,14 @@ pw.registerSystem("driver", { includeComponents: ["kart", "controls"] }, ({ obje
     kart.set(ask.brakeAsk, braking);
     kart.set(ask.driftAsk, opt?.drift !== undefined ? opt.drift : kart.get(drift) === true ? 1 : 0);
     kart.set(ask.respawnAsk, kart.get(respawn) === true ? 1 : 0);
+  }
+});
+
+// The item button, apart: a kart in a scene of its own may hold no items, and is driven all the same.
+pw.registerSystem("driver: items", { includeComponents: ["kart", "kart_items", "controls"] }, ({ objects }) => {
+  for (const kart of objects) {
+    if (kart.get(human) === 0) continue;
+    kart.set(itemAsk, kart.get(item) === true ? 1 : 0);
+    kart.set(itemBack, (kart.get(stick) ?? [0, 0])[1] < BACK ? 1 : 0);
   }
 });

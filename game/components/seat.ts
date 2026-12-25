@@ -69,6 +69,7 @@ pw.defineComponent("seat", {
   bindGas: pw.text("", { group: "Settings", doc: "Throttle's controls." }),
   bindBrake: pw.text("", { group: "Settings", doc: "Brake's controls." }),
   bindDrift: pw.text("", { group: "Settings", doc: "Drift's controls." }),
+  bindItem: pw.text("", { group: "Settings", doc: "The item button's controls." }),
   bindRespawn: pw.text("", { group: "Settings", doc: "Back on the road's controls." }),
   bindMenu: pw.text("", { group: "Settings", doc: "The pause menu's controls." }),
   bindMap: pw.text("", { group: "Settings", doc: "The county map's controls." }),

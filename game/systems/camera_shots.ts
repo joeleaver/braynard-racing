@@ -17,9 +17,13 @@ const darker = pw.field("daylit", "offset");
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
 
+const brightness = pw.field("light", "intensity");
+
 const films = Object.fromEntries(Object.entries(LISTS).map(([name, list]) => [name, prepare(list)]));
 /** Where each list's clock is this tick; a list whose clock isn't in the scene has none. */
 const clocks = new Map();
+/** What this tick's shot asks of the lamps beside the cameras, in lumens. */
+let lamp = 0;
 
 for (const [name, { clock }] of Object.entries(LISTS)) {
   if (clock === undefined) continue;
@@ -32,6 +36,7 @@ for (const [name, { clock }] of Object.entries(LISTS)) {
 }
 
 pw.registerSystem("camera shots", { phase: "react", includeComponents: ["camera_shots", "camera"] }, ({ objects }) => {
+  lamp = 0;
   for (const cam of objects) {
     const name = cam.get(listName);
     if (cam.get(still) === 1 || films[name] === undefined) continue;
@@ -49,7 +54,12 @@ pw.registerSystem("camera shots", { phase: "react", includeComponents: ["camera_
       cam.set(darker, -view.open);
       cam.set(exposure, cam.get(exposure) - was - view.open);
     }
+    lamp = Math.max(lamp, view.lamp);
     cam.set(clockNow, clock);
     if (cam.get(shotNow) !== view.shot) cam.set(shotNow, view.shot);
   }
+});
+
+pw.registerSystem("camera lamps", { phase: "react", includeComponents: ["camera_lamp", "light"] }, ({ objects }) => {
+  for (const o of objects) if (o.get(brightness) !== lamp) o.set(brightness, lamp);
 });

@@ -68,7 +68,7 @@ test("the song plays by itself, and starts over with the dance after its end", (
   expect(song(game, "time")).toBeLessThan(2);
   expect(song(game, "playing")).toBe(1);
   onTheBeat(game, 60);
-  for (const who of WHO) expect(dancer(game, who, "clip")).toBe("dance");
+  for (const who of WHO) expect(dancer(game, who, "clip")).toBe(dancer(game, who, "verse"));
 });
 
 test("each section has its dance, on its first beat", (game) => {

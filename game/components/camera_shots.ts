@@ -7,3 +7,7 @@ pw.defineComponent("camera_shots", {
   clock: pw.float(0, { group: "Doing", doc: "Where the list's clock is, in what it counts: beats, or seconds." }),
   shot: pw.text("", { group: "Doing", doc: "The shot being filmed." }),
 });
+
+// A light that a shot can turn on, for something in shade: put it beside the camera, as the camera's child. It is out
+// except in shots that give a `lamp`, how bright in lumens (data/shots.ts).
+pw.defineComponent("camera_lamp", {});

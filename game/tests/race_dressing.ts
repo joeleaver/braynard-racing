@@ -19,10 +19,10 @@ test("open roads are dressed all along for a race, and left as they were", (game
   pullIn(game, "The Milk Run start");
   expect(pieces(game)).toBe(0);
   say(game, "start");
-  // 14 of closed roads, 2 arrow boards, the arch, 11 barriers, 15 kerbs and 5 braking boards: all of them, so a kind
+  // 14 of closed roads, 2 arrow boards, the arch, 11 barriers, 15 kerbs, 5 braking boards and the cows' warning sign: all of them, so a kind
   // that is missing shows. Another number is right only if the course, its roads or the rules were meant to change.
   const open = pieces(game);
-  expect(open).toBe(48);
+  expect(open).toBe(49);
   // Nothing goes up twice, or comes down, while the race runs.
   game.run(300);
   expect(pieces(game)).toBe(open);
@@ -35,8 +35,8 @@ test("a track with its own walls and kerbs is only dressed where it has none, an
   expect(pieces(game)).toBe(0);
   const arch = game.object("Fixture: start and finish arch").position;
   say(game, "start");
-  // 3 closed roads, and 17 barriers, 6 kerbs and 2 braking boards where the track has none of its own.
-  expect(pieces(game)).toBe(28);
+  // 3 closed roads, and 17 barriers, 6 kerbs and 2 braking boards where the track has none of its own, and the mud's and the hoist's warning signs.
+  expect(pieces(game)).toBe(30);
   say(game, "leave");
   expect(pieces(game)).toBe(0);
   // The track's own stay.

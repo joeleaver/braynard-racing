@@ -13,7 +13,8 @@ const R = pw.component("road_race");
 const [courseOf, stage] = ["course", "stage"].map((n) => R.property(n));
 
 const PIECES = { closed: "Road closed", left: "Race arrows: left", right: "Race arrows: right", finish: "Race arch: finish",
-  barrier: "Race barrier", kerb: "Race kerb", board100: "Braking board: 100", board50: "Braking board: 50" };
+  barrier: "Race barrier", kerb: "Race kerb", board100: "Braking board: 100", board50: "Braking board: 50",
+  warnCows: "Warning sign: cows crossing", warnHoist: "Warning sign: falling hay", warnMud: "Warning sign: mud" };
 /** A piece is dropped onto the road from this far above it, and looks this far down, in metres. */
 const ABOVE = 3;
 const BELOW = 8;

@@ -1,0 +1,153 @@
+// The rules of a course's hazards, worked out without a game: where each is at any moment, what of the road it takes
+// up, what a touch does, and the lane a rival picks past it. Pure: systems/hazards.ts puts them in the world and
+// systems/rivals.ts steers by them.
+//
+// Nothing here is drawn by lot. A hazard goes by one clock, the seconds since its race moved off its grid
+// (`hazardClock` on the road_race card), so where it will be when a kart gets there is known. Lanes are metres right
+// of the course's line. A hazard is an entry of a course's `hazards` (data/courses.ts): { kind, d (metres along the
+// line), and for mud `to` (where it ends) and `side` (1 the right half of the road, -1 the left) }.
+import { COWS, HOIST, MUD_SHORT } from "../data/hazards";
+
+const mod = (v, by) => ((v % by) + by) % by;
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+/** Where cow `i` (from 0) is at `clock`: its lane, and whether it is out of its sheds. All walk right to left, round and round. */
+export function cowAt(i, clock) {
+  const round = COWS.count * COWS.apart;
+  const lane = round / 2 - mod(clock * COWS.speed + i * COWS.apart, round);
+  return { lane, out: Math.abs(lane) < COWS.shed };
+}
+
+/** How far into its turn the bale on `side` (-1 left, 1 right) is at `clock`, in seconds. */
+const turnOfBale = (side, clock) => mod(clock + (side > 0 ? 0 : HOIST.every / 2), HOIST.every);
+
+/** Where the bale on `side` is at `clock`: { up (metres from the road to its bottom), swing (metres to its side) }. */
+export function baleAt(side, clock) {
+  let t = turnOfBale(side, clock);
+  if (t < HOIST.creaks) return { up: HOIST.top, swing: HOIST.swings * Math.sin((t / HOIST.creaks) * 4 * Math.PI) };
+  t -= HOIST.creaks;
+  if (t < HOIST.falls) return { up: HOIST.top * (1 - (t / HOIST.falls) ** 2), swing: 0 };
+  t -= HOIST.falls;
+  if (t < HOIST.sits) return { up: 0, swing: 0 };
+  return { up: HOIST.top * Math.min(1, (t - HOIST.sits) / HOIST.hauled), swing: 0 };
+}
+
+/** Whether the bale on `side` starts to creak, or lands, in the `dt` seconds up to `clock`. */
+export function baleDoes(side, clock, dt) {
+  const t = turnOfBale(side, clock);
+  // A hair after, so a moment that falls right on a tick counts once, however the sums round.
+  const passed = (at) => mod(t - at - 1e-4, HOIST.every) < dt;
+  return { creaks: passed(0), lands: passed(HOIST.creaks + HOIST.falls) };
+}
+
+/** What of the road hazard `h` takes up at `clock`, for anyone driving through: [[from, to]], in lanes. `half` is half the road's width. */
+export function takenBy(h, clock, half) {
+  if (h.kind === "cows") {
+    return [...Array(COWS.count).keys()].map((i) => cowAt(i, clock)).filter((c) => c.out).map((c) => [c.lane - COWS.long, c.lane + COWS.long]);
+  }
+  if (h.kind === "hoist") {
+    return [-1, 1].filter((side) => baleAt(side, clock).up < HOIST.clears).map((side) => [side * HOIST.aside - HOIST.half, side * HOIST.aside + HOIST.half]);
+  }
+  return [h.side > 0 ? [MUD_SHORT, half] : [-half, -MUD_SHORT]];
+}
+
+/** What of [-wide, wide] is left with `taken` gone from it, each made `by` wider both ways: [[from, to]], left to right. */
+export function openBeside(taken, wide, by = 0) {
+  let left = [[-wide, wide]];
+  for (const [lo, hi] of taken) left = left.flatMap(([a, b]) => [[a, Math.min(b, lo - by)], [Math.max(a, hi + by), b]].filter(([p, q]) => q > p));
+  return left;
+}
+
+/** A rival looks this far ahead for a hazard, in metres, and minds it until its tail is this far past. */
+const SEEN = 60;
+const TAIL = 2;
+/** It keeps its middle this far from a thing, in metres: half its width and some for its hands. Its wheels only have to miss mud. */
+const ROOM = 1;
+const ROOM_MUD = 0.7;
+/** It works with the clock from this much before it gets there to this much after, in seconds, and more the further off that is. */
+const EARLY = 0.15;
+const GUESS = 0.12;
+const LOOKS = 0.1;
+/** It moves over at about this speed, in m/s, and slows for a thing it can't be past in time, this hard (m/s2) and not below this. */
+const OVER = 3.5;
+const EASES = 5;
+const SLOWEST = 8;
+
+/** Metres from a kart at `d` to hazard `h`: 0 beside it, null once past it. `length` is a loop's, Infinity on a line with ends. */
+export function metresTo(h, d, length) {
+  const long = (h.to ?? h.d) - h.d + TAIL;
+  const past = length === Infinity ? d - h.d : mod(d - h.d, length);
+  if (past >= 0 && past <= long) return 0;
+  if (length === Infinity) return past < 0 ? -past : null;
+  return length - past;
+}
+
+/**
+ * The lane a rival drives, which wants to be in `lane`: that one, unless a hazard will be in it when the rival gets
+ * there, and then the clear one it has least to move over for. It is `d` metres along the line, `offset` right of it,
+ * at `speed`; `half` answers half the road's width at a place on it. Gives { lane, most (the speed it may go: less than
+ * it wants when it can't be across in time) }.
+ */
+export function laneClear(hazards, clock, { d, offset, speed, lane, length, half }) {
+  let next = null;
+  for (const h of hazards) {
+    const ahead = metresTo(h, d, length);
+    if (ahead !== null && ahead <= SEEN && (next === null || ahead < next.ahead)) next = { h, ahead };
+  }
+  if (next === null) return { lane, most: Infinity };
+  const { h, ahead } = next;
+  const road = half(h.d);
+  const v = Math.max(speed, 5);
+  const there = ahead / v;
+  const wide = road - 1;
+  // Where its middle may be, if it gets there at `there`, give or take `slack`.
+  const openWithin = (slack) => {
+    if (h.kind === "mud") return openBeside(takenBy(h, clock, road), wide, ROOM_MUD);
+    const from = Math.max(0, there - TAIL / v - slack), to = there + TAIL / v + slack;
+    const looks = Math.ceil((to - from) / LOOKS);
+    const taken = [...Array(looks + 1).keys()].flatMap((i) => takenBy(h, clock + from + ((to - from) * i) / looks, road));
+    return openBeside(taken, wide, ROOM);
+  };
+  let open = openWithin(EARLY + GUESS * there);
+  const sure = open.length > 0;
+  if (!sure) open = openWithin(0);
+  const wants = clamp(lane, -wide, wide);
+  // Not sure of a way: it eases off as it gets nearer, and looks again every tick.
+  const eased = sure ? Infinity : Math.sqrt(SLOWEST ** 2 + 2 * EASES * ahead);
+  if (open.length === 0) return { lane: wants, most: eased };
+  if (open.some(([a, b]) => wants >= a && wants <= b)) return { lane: wants, most: eased };
+  const best = open.map(([a, b]) => clamp(offset, a, b)).reduce((x, y) => (Math.abs(y - offset) < Math.abs(x - offset) ? y : x));
+  // Nothing to slow for in mud itself.
+  const over = Math.abs(best - offset) - 0.4;
+  const most = h.kind === "mud" || over <= 0 ? eased : Math.min(eased, Math.max(SLOWEST, (ahead * OVER) / over));
+  return { lane: best, most };
+}
+
+/** A kart as something to hit: half its length and half its width, in metres, as an item sees it (systems/item_rules.ts). */
+const LONG = 0.85, WIDE = 0.55;
+/** A kart this high, in metres, is under a thing that is higher over the road. */
+const TALL = 1.2;
+
+/**
+ * Whether a box on the road touches a kart: { at ([x, y, z], the middle of its foot), across (the way across the
+ * road, [x, z]), half: [across, along], high }, and the kart { at (its foot), forward, right }. Over one, or under it, it doesn't.
+ */
+export function meets(box, kart) {
+  const rise = kart.at[1] - box.at[1];
+  if (rise > box.high || rise < -TALL) return false;
+  const flat = ([x, , z]) => { const n = Math.hypot(x, z) || 1; return [x / n, z / n]; };
+  const dx = kart.at[0] - box.at[0], dz = kart.at[2] - box.at[2];
+  const [ax, az] = box.across;
+  const mine = [[ax, az], [-az, ax]], its = [flat(kart.right), flat(kart.forward)];
+  const reach = (sides, half, axis) => sides.reduce((sum, s, i) => sum + Math.abs(s[0] * axis[0] + s[1] * axis[1]) * half[i], 0);
+  return [...mine, ...its].every((axis) => Math.abs(dx * axis[0] + dz * axis[1]) < reach(mine, box.half, axis) + reach(its, [WIDE, LONG], axis));
+}
+
+/**
+ * The velocity of a kart a cow has shoved aside: slowed, and pushed across the road ([x, z], one long, to the right)
+ * the way it was already past the cow's middle; dead in the middle, to the cow's tail, which is on its right.
+ */
+export function shoved([x, y, z], across, past) {
+  const side = past < 0 ? -1 : 1;
+  return [x * COWS.keeps + across[0] * side * COWS.shove, y, z * COWS.keeps + across[1] * side * COWS.shove];
+}

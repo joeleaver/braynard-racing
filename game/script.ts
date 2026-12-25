@@ -37,6 +37,7 @@ import "./systems/driver";
 import "./systems/signals";
 import "./systems/items_field";
 import "./systems/feed_sacks";
+import "./systems/hazards";
 import "./systems/rivals";
 import "./systems/dev_hold";
 import "./systems/loose_items";

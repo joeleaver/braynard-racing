@@ -4,6 +4,7 @@
 // them on the ground.
 import { cornersOf } from "./course_edges";
 import { turnOf } from "./course_line";
+import { clearOfHazards } from "./hazard_places";
 
 /** A row every this many metres, or a little more so they come out even. */
 const EVERY = 230;
@@ -34,12 +35,15 @@ function bendAt(line, d) {
   return bend;
 }
 
-/** The straightest place for a row within reach of `d` and between `from` and `to`, nearest first when several are as good. */
-function straightNear(line, d, from, to) {
-  let best = d, least = Infinity;
-  for (let s = 0; s <= SHIFT; s += LOOK) {
+/**
+ * The straightest place for a row within reach of `d`, between `from` and `to` and clear of every hazard, nearest first
+ * when several are as good; further off if there is none that near, and null if there is none at all.
+ */
+function straightNear(line, course, d, from, to) {
+  let best = null, least = Infinity;
+  for (let s = 0; s <= SHIFT || (best === null && s <= to - from); s += LOOK) {
     for (const at of s === 0 ? [d] : [d - s, d + s]) {
-      if (at < from || at > to) continue;
+      if (at < from || at > to || !clearOfHazards(line, course, at)) continue;
       const bend = bendAt(line, at) + s * 0.001;
       if (bend < least) { least = bend; best = at; }
     }
@@ -75,8 +79,8 @@ export function rowsOf(line, course) {
   const corners = cornersOf(line);
   const rows = [];
   for (let i = 0; i <= gaps; i++) {
-    const d = straightNear(line, from + ((to - from) * i) / gaps, from, to);
-    rows.push({ d: wrapped(d, line), side: i % 2 === 0 ? 0 : cornerAfter(line, corners, d) });
+    const d = straightNear(line, course, from + ((to - from) * i) / gaps, from, to);
+    if (d !== null) rows.push({ d: wrapped(d, line), side: i % 2 === 0 ? 0 : cornerAfter(line, corners, d) });
   }
   return rows;
 }

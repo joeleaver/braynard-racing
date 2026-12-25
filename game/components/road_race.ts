@@ -12,6 +12,7 @@ pw.defineComponent("road_race", {
   longest: pw.float(600, { unit: "s", doc: "The longest a race may last, whoever has finished." }),
   resultsFor: pw.float(60, { unit: "s", doc: "How long the results may stay up while somebody else in the county could want a race." }),
   shared: pw.float(0, { unit: "s", doc: "Seconds the results have been up with somebody else in the county, 0 while there is nobody." }),
+  hazardClock: pw.float(0, { unit: "s", doc: "What the course's hazards go by: seconds since the race moved off its grid, through the results too." }),
   firstFinish: pw.float(0, { unit: "s", doc: "The race's clock when the first racer finished, 0 until then." }),
   // Counted afresh from the world every tick (systems/race_finish.ts), to see that a race leaves nothing behind.
   karts: pw.int(0, { group: "Tally", doc: "Karts in the world that no player drives." }),
@@ -19,6 +20,7 @@ pw.defineComponent("road_race", {
   sacks: pw.int(0, { group: "Tally", doc: "Feed sacks standing for a race, the taken ones too." }),
   empty: pw.int(0, { group: "Tally", doc: "How many of those are taken and not back yet." }),
   loose: pw.int(0, { group: "Tally", doc: "Eggs, rockets and mud slicks about." }),
+  cows: pw.int(0, { group: "Tally", doc: "Cows crossing for a race, the ones in their sheds too." }),
   hearing: pw.int(0, { group: "Tally", doc: "Players who hear the race song." }),
   waiting: pw.int(0, { group: "Tally", doc: "Players at a start area who can't start its race now, and are told why." }),
   paid: pw.int(0, { group: "Tally", doc: "Prize money paid in this race, or the last one." }),

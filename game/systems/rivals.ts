@@ -19,6 +19,8 @@ import { turnOf } from "./course_line";
 import { placeOn } from "./race_line";
 import { field } from "./items_field";
 import { laneForSack } from "./item_rules";
+import { hazards } from "./hazards";
+import { laneClear } from "./hazard_rules";
 
 const K = pw.component("kart");
 const V = pw.component("rival");
@@ -184,7 +186,12 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
     // With nothing in its slot, over to a feed sack coming up instead.
     const sack = kart.get(k.course) > 0 && !done && kart.get(slot) === 0 && kart.get(k.driftDir) === 0
       ? laneForSack(field.standing, near.d, near.offset, line.closed ? line.length : Infinity) : null;
-    const lane = clamp(sack ?? kart.get(r.lane) + kart.get(r.cutCorners) * clamp(corner.turned / 1.2, -1, 1), -wide, wide);
+    const liked = clamp(sack ?? kart.get(r.lane) + kart.get(r.cutCorners) * clamp(corner.turned / 1.2, -1, 1), -wide, wide);
+    // But not where a hazard will be when it gets there, unless it isn't looking.
+    const clear = kart.get(k.course) > 0 && !done && kart.get(r.lapse) === 0
+      ? laneClear(hazards.list, hazards.clock, { d: near.d, offset: near.offset, speed, lane: liked, length: line.closed ? line.length : Infinity, half: line.halfAt })
+      : { lane: liked, most: Infinity };
+    const lane = clear.lane;
     const aimAt = [p[0] - hz * lane, p[1], p[2] + hx * lane];
     const to = [aimAt[0] - at[0], aimAt[1] - at[1], aimAt[2] - at[2]];
     const across = to[0] * right[0] + to[1] * right[1] + to[2] * right[2];
@@ -236,7 +243,8 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
       limit = Math.min(limit, Math.sqrt(grip * radius + 2 * brakeRate * Math.max(0, s - step)));
       heading = next;
     }
-    limit = Math.max(limit, kart.get(k.driftMinSpeed) + 1);
+    // It brakes for a hazard as it does for the road.
+    limit = Math.min(Math.max(limit, kart.get(k.driftMinSpeed) + 1), clear.most);
 
     // Over a course's finish: on to its own place along the road beyond, the first home furthest, and stop.
     let toPark = Infinity;

@@ -5,6 +5,7 @@
 // nothing is put. Pure: systems/race_dressing.ts puts the pieces up and takes them down.
 import { turnOf } from "./course_line";
 import { BARRIER, DROP, KERB, edgesOf, facing } from "./course_edges";
+import { hazardGround, signsOf } from "./hazard_places";
 export { facing };
 
 /** Roads are only looked at this near the line, and a closed one is closed within this far of it, in metres. */
@@ -40,6 +41,9 @@ const FEET = {
   kerb: [{ x: 0, half: [KERB / 2, 0.45] }],
   board100: [{ x: 0, half: [0.7, 0.1] }],
   board50: [{ x: 0, half: [0.7, 0.1] }],
+  warnCows: [{ x: 0, half: [0.85, 0.1] }],
+  warnHoist: [{ x: 0, half: [0.85, 0.1] }],
+  warnMud: [{ x: 0, half: [0.85, 0.1] }],
 };
 /** A kerb is painted on the ground: a kart can stand on one. */
 const FLAT = ["kerb"];
@@ -173,9 +177,10 @@ export function roadsOff(g, lanes, line, start = 0, finish = line.length) {
  * Every piece to put up: { piece (a name in `FEET`), at, heading }. `fixtures` are the permanent pieces already
  * there, { fills ("barrier", "kerb", "board", "arch" or "nothing"), at, heading, half }: one leaves out the whole
  * slot it fills, and whatever would stand in it; beside a drop, only the lengths of barrier it covers. `ground` answers the height under [x, y, z], null for none;
- * without it, no drop is looked for.
+ * without it, no drop is looked for. A course's hazards are kept clear as permanent pieces are, and each has its warning sign.
  */
-export function dressingOf(g, lanes, line, course, fixtures = [], ground = null) {
+export function dressingOf(g, lanes, line, course, permanent = [], ground = null) {
+  const fixtures = [...permanent, ...hazardGround(line, course)];
   const last = course.closed ? line.length : course.finish;
   const closed = roadsOff(g, lanes, line, course.start, last);
   const out = [];
@@ -201,8 +206,11 @@ export function dressingOf(g, lanes, line, course, fixtures = [], ground = null)
   const arch = { piece: "finish", at: line.at(finish), heading: facing(line.headingAt(finish)) };
   const over = (f) => f.fills === "arch" && flat(f.at, arch.at) < AT_FINISH && line.closest(f.at).off < OVER_ROAD;
   if (!fixtures.some(over)) out.push(arch);
-  // Barriers and boards give way to the pieces above, which say where the course goes.
-  const signs = out.flatMap((p) => FEET[p.piece].map(({ x, half }) => ({ at: [p.at[0] + Math.cos(p.heading) * x, p.at[1], p.at[2] - Math.sin(p.heading) * x], heading: p.heading, half })));
+  const asFixtures = (pieces) => pieces.flatMap((p) => FEET[p.piece].map(({ x, half }) => ({ at: [p.at[0] + Math.cos(p.heading) * x, p.at[1], p.at[2] - Math.sin(p.heading) * x], heading: p.heading, half })));
+  // A warning finds a place clear of all that; barriers and boards give way to it, and to the pieces above, which say where the course goes.
+  const above = asFixtures(out);
+  out.push(...signsOf(line, course, (p) => ![...fixtures, ...above].some((f) => inFixture(p, f))));
+  const signs = asFixtures(out);
   out.push(...edgesOf(g, lanes, line, course.closed ? 0 : course.start, last, fixtures, ground).filter((p) => !signs.some((s) => inFixture(p, s))));
   // One that guards a drop may touch the end of a permanent barrier, so there is no gap between them.
   return out.filter((p) => !fixtures.some((f) => !(p.guards && f.fills === "barrier") && inFixture(p, f)));

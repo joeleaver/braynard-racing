@@ -73,6 +73,7 @@ pw.defineComponent("kart", {
   speed: doing(0, "How fast it is going along its nose."),
   clock: doing(0, "Seconds since Play, countdown included."),
   place: doing(0, "Where it is in the race: 1 leads; 0 before the first count."),
+  shoved: doing(0, "Seconds in which no cow shoves it again."),
   checks: pw.int(0, { group: "Doing", doc: "On a course, the checkpoints it has passed this lap." }),
   lost: doing(0, "On a course, seconds it has been off the road; past the limit it is put back."),
   inMenu: pw.int(0, { group: "Doing", doc: "1 while its player has the pause menu open, so the race's HUD keeps out of its way." }),

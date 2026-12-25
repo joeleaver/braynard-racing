@@ -15,6 +15,9 @@
 //   slot         the player's place on the grid, 1 at the front
 //   prize        money for 1st, 2nd, 3rd …; places past the end get nothing
 //   medals       the time to beat for each egg, in seconds
+//   hazards      what is in the way (data/hazards.ts): { kind ("cows", "hoist" or "mud"), d (metres along the line) }, and for mud
+//                `to` (where it ends) and `side` (1 the right half of the road, -1 the left). A hoist's frame and the mud are in
+//                the scene for good, at the same place
 export const COURSES = [
   {
     id: "milk-run",
@@ -30,6 +33,7 @@ export const COURSES = [
     slot: 6,
     prize: [120, 80, 50, 25, 25, 10, 10, 10],
     medals: { gold: 76, silver: 82, bronze: 92 },
+    hazards: [{ kind: "cows", d: 800 }],
   },
   {
     id: "barnyard-loop",
@@ -44,6 +48,7 @@ export const COURSES = [
     slot: 6,
     prize: [150, 100, 60, 30, 30, 15, 15, 15],
     medals: { gold: 190, silver: 202, bronze: 225 },
+    hazards: [{ kind: "mud", d: 545, to: 580, side: -1 }, { kind: "hoist", d: 1060 }],
   },
 ];
 

@@ -150,7 +150,9 @@ test("a cow that meets a kart that is safe does nothing to it", (game) => {
 /** Counts how often a hazard has got a rival, and the times each has been by the piece called `name`; `look` every tick or two. */
 function watch(game, name) {
   // Looked up afresh each time: an object is as it was when it was asked for.
-  const others = KARTS.filter((kart) => kart !== MINE), [px, , pz] = game.object(name).position;
+  const others = KARTS.filter((kart) => kart !== MINE);
+  // From the middle of the road: the shed stands beside it, and a kart keeping to the far side would go by uncounted.
+  const [px, , pz] = name === SHED ? by(game, SHED, 0, COWS.shed) : game.object(name).position;
   const hits = others.map((kart) => has(game, "hits", kart)), was = others.map(() => 0), near = others.map(() => false);
   const seen = { cows: 0, bales: 0, passes: others.map(() => 0), look: () => false };
   seen.look = () => {

@@ -56,5 +56,7 @@ import "./systems/precipitation";
 import "./systems/music";
 import "./systems/race_finish";
 import "./systems/splats";
+import "./systems/dance";
+import "./systems/camera_shots";
 import "./systems/radio";
 import "./systems/telemetry";

@@ -4,7 +4,8 @@
 // tests/course_line.ts.
 import { courseAt, courseNumber, gridPlace } from "../data/courses";
 import { KARTS } from "./driver";
-import { MINE, driveToFinish, goTo, kart, pullIn as roam, race, say } from "./race_driver";
+import { MINE, driveToFinish, goTo, heading, kart, pullIn as roam, race, say } from "./race_driver";
+import { put } from "./hazard_steps";
 
 const RACING = 1, ROAM = 3;
 
@@ -285,6 +286,26 @@ test("the race ends for a player who never finishes, with nothing won", (game) =
   expect([kart(game, "finished"), race(game, "paid"), race(game, "record")]).toEqual([0, 0, 0]);
   say(game, "leave");
   expect([race(game, "stage"), rivals(game), pieces(game)]).toEqual([0, 0, 0]);
+});
+
+// The course is longer than physics reaches from one player: it stops for anything 1.1 km from all of them.
+test("every rival finishes, though the player never leaves the grid", (game) => {
+  pullIn(game);
+  say(game, "start");
+  const others = KARTS.filter((name) => name !== MINE);
+  const times = () => others.map((name) => game.object(name).get("kart", "finished"));
+  // Left alone, the kart rolls off down the road, near enough to them again: set back on its place every half second.
+  const [x, , z] = game.object(MINE).position, turn = (-heading(game) * 180) / Math.PI;
+  // They take 76 to 90 s; stopped short, they never do.
+  for (let i = 0; i < 260 && times().some((t) => t === 0); i++) {
+    put(game, x, z, turn);
+    game.run(28);
+  }
+  console.log(`home after ${times().map((t) => t.toFixed(1)).join(", ")} s`);
+  expect(times().filter((t) => t > 0).length).toBe(7);
+  expect(Math.max(...times())).toBeLessThan(110);
+  // And the player is still at the start, a long way behind.
+  expect(kart(game, "progress")).toBeLessThan(0);
 });
 
 // `hearing` counts the seats told they hear it (raceHeard), not how loud it plays: only a screen can read a

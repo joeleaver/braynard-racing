@@ -1,13 +1,14 @@
 // The rules of items that need no game to work out: what the item button does, what a thrown thing hits and
 // how it bounces, how a hit kart spins, and what a rival does with what it holds. Pure: systems/items.ts and
 // systems/loose_items.ts carry them out, the same for a player and a rival.
-import { CARROT, EGG, MUD, ROCKET, RULES, itemAt } from "../data/items";
+import { BALE, CARROT, EGG, HONK, ICE, MUD, NEST, PIE, ROCKET, RULES, TOMATO, countOf, itemAt, oneOf } from "../data/items";
 
 /**
  * The item button over one tick, `dt` seconds long. `item` is what the slot has ready (0 for nothing), `ask`
  * whether the button is down and `held` how long it has been: -1 once this press has done its work, or began
  * with nothing to use, until it is let go. An item that can be trailed behind waits to see whether the button
- * is held; the others go at once. Gives { held, uses, trails }.
+ * is held; the others go at once, and so does each of a carton or a bunch, which trails anyway. Gives { held, uses,
+ * trails }.
  */
 export function pressed({ item, ask, held }, dt) {
   if (!ask) return { held: 0, uses: item > 0 && held > 0, trails: false };
@@ -111,36 +112,68 @@ const DROP = 9;
 const AIM = [5, 45];
 /** A rocket is fired at a kart this near straight ahead, in metres to a side for each metre ahead. */
 const LINE = 0.09;
-/** A rival has had enough of waiting after this long, in seconds. */
+/** A rival has had enough of waiting after this long, in seconds: with several of a thing, over all of them. */
 const TIRED = 12;
+/** A rival with a Honk uses it on a kart this near, in metres, and on what chases it when that is this far off, in seconds. */
+const BESIDE = 4.5;
+const LAST_MOMENT = 0.45;
+/** What a rival throws a tomato or a pie at is this near ahead, in metres. */
+const IN_SIGHT = 70;
 
 /**
- * What a rival does with item `item` it has had for `had` seconds: { ask (the button down), back (thrown behind) }.
+ * What a rival does with item `item` it has had for `had` seconds, or has had since it used the last one of several:
+ * { ask (the button down), back (thrown behind) }.
  * `others` are the karts about it, [metres ahead of it (negative behind), metres to its right]; `place` is 1
- * for the leader; `fast` whether the road ahead lets it go flat out. The button is down for one tick to use a
- * thing and stays down to trail it.
+ * for the leader; `fast` whether the road ahead lets it go flat out; `chased` is what is after it, { kind, in
+ * (seconds until it arrives) }, or null. The button is down for one tick to use a thing and stays down to trail it.
  */
-export function rivalAsks({ item, had, held, wait, others, place, fast }) {
+export function rivalAsks({ item, had, held, wait, others, place, fast, chased = null }) {
   const none = { ask: false, back: false }, use = { ask: true, back: false };
   // The button has to come up again after every press.
   if (held < 0 || had < wait) return none;
   const behind = others.filter(([along, side]) => along < 0 && along > -CLOSE && Math.abs(side) < 3);
   const near = behind.some(([along]) => along > -DROP);
-  if (item === EGG) {
+  const one = oneOf(item), tired = TIRED / countOf(item);
+  if (one === EGG && countOf(item) > 1) return near || had > 2 * tired ? use : none;
+  if (one === EGG) {
+    // Against a tomato it is a shield to the last.
+    if (chased !== null && chased.kind === TOMATO) return use;
     // Trailed while someone is close or it is out in front, and let go (which drops it) under a kart's nose.
-    if (held > 0) return near || had > 2 * TIRED ? none : use;
-    return behind.length > 0 || place <= 2 || had > TIRED ? use : none;
+    if (held > 0) return near || had > 2 * tired ? none : use;
+    return behind.length > 0 || place <= 2 || had > tired ? use : none;
   }
-  if (item === ROCKET) {
+  // Held against whatever comes, and put down on the road when it has been long enough.
+  if (one === BALE) {
+    if (held > 0) return had > 2 * tired && chased === null ? none : use;
+    return behind.length > 0 || chased !== null || place <= 2 || had > tired ? use : none;
+  }
+  if (one === HONK) {
+    if (chased !== null) return chased.in < LAST_MOMENT ? use : none;
+    // The leader keeps it for the nest.
+    if (place > 1 && others.some(([along, side]) => Math.hypot(along, side) < BESIDE)) return use;
+    return had > (place > 1 ? 1 : 2) * tired ? use : none;
+  }
+  if (one === TOMATO || one === PIE) return others.some(([along]) => along > AIM[0] && along < IN_SIGHT) || had > tired ? use : none;
+  // The leader has nobody to send it after.
+  if (one === NEST) return place > 1 || had > tired ? use : none;
+  if (one === ROCKET) {
     if (others.some(([along, side]) => along > AIM[0] && along < AIM[1] && Math.abs(side) < 0.6 + along * LINE)) return use;
     if (near && behind.some(([along, side]) => Math.abs(side) < 0.6 - along * LINE)) return { ask: true, back: true };
-    return had > TIRED ? use : none;
+    return had > tired ? use : none;
   }
   // Pressed, then let go the tick after: held on, a carrot would trail behind it.
-  if (item === CARROT) return held === 0 && (fast || had > TIRED) ? use : none;
-  if (item === MUD) return behind.length > 0 || had > TIRED ? use : none;
+  if (one === CARROT) return held === 0 && (fast || had > tired) ? use : none;
+  if (one === MUD || one === ICE) return behind.length > 0 || had > tired ? use : none;
   return none;
 }
+
+/** A rival with mud in its face steadies its hands this near a hazard, in metres: else it hits one cow in seven it has seen. */
+const STEADIES = 40;
+/**
+ * How a rival drives with `splat` seconds of mud left in its face, 0 for none, and `toHazard` metres to go to the next
+ * hazard (Infinity for none): { wanders (how many times as far its hands do), eases (the share of its pace it keeps to) }.
+ */
+export const handsOf = (splat, toHazard) => (splat > 0 ? { wanders: toHazard < STEADIES ? 1 : 3, eases: 0.93 } : { wanders: 1, eases: 1 });
 
 /** A rival looks for a sack this far ahead at most and at least, and moves over this much for each metre of road left. */
 const SEEN = 45;

@@ -8,6 +8,7 @@
 //   strip, and, for a point-to-point one, its checkpoints where the lap goes.
 // - On a course, the item slot, top left (data/item_slot.ts).
 // - The countdown in the middle, then nothing there but short notices (flipped, finished).
+// What chases you is screens/race_marks.ts, and mud on your screen screens/behind_hud.ts.
 // Sparks and boosts show at the kart in the world, not here. Speed is off.
 // The numerals are drawn with CSS (data/hud.ts).
 import { box, label, image, styles } from "@pw/ui";
@@ -47,7 +48,7 @@ const K = pw.component("kart");
 const [laps, progress, finished, place, clockOf, startDelay, phase, racerOf, human, penalty, courseOf, checks, turn, turnIn, lost, inMenu] =
   ["laps", "progress", "finished", "place", "clock", "startDelay", "phase", "racer", "human", "penalty", "course", "checks", "turn", "turnIn", "lost", "inMenu"].map((n) => K.property(n));
 const I = pw.component("kart_items");
-const [item, reel, held] = ["item", "reel", "held"].map((n) => I.property(n));
+const [item, reel, held, left] = ["item", "reel", "held", "left"].map((n) => I.property(n));
 const heads = RACERS.map((r) => pw.image(`${r.name} headshot`));
 const draw = numerals();
 const BAR_X = 30;
@@ -100,7 +101,7 @@ pw.screen("race", { includeComponents: [K, I], anchor: "fill" }, ({ seat, object
   const course = courseAt(on);
   const count = lapsOf(course) !== null ? `${lap}/${total}` : `${kart.get(checks)}/${course.checkpoints.length}`;
   out.push(box({ class: "hudlap" }, [flag(), draw(count, "cream", 44)]));
-  if (course !== undefined && !done) out.push(itemSlot(kart.get(item), kart.get(reel), kart.get(held) >= RULES.hold));
+  if (course !== undefined && !done) out.push(itemSlot(kart.get(item), kart.get(reel), kart.get(held) >= RULES.hold, kart.get(left)));
   if (kart.get(place) > 0) out.push(box({ class: "hudplace" }, [draw(ordinal(kart.get(place)), "gold", 150, 0.42)]));
 
   const toGo = kart.get(startDelay) - kart.get(clockOf);

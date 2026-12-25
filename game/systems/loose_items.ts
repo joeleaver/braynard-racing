@@ -1,94 +1,98 @@
-// The items let go of in a race: eggs and mud lie on the road until they are hit or their time is up, and rockets
-// run along it, faster and faster, bouncing off whatever stands up from it. A kart one touches is hit
-// (systems/being_hit.ts), unless what it holds behind it takes the blow. Mud hits nobody: it is a real patch of mud (its Surface Layer), so the tyres
-// and the physics do the rest. A thing let go of with a wall close by lands on the kart that let it go, so it can't
-// hit that one until the two have been apart. All of them go when the race is over, or starts again.
+// The items let go of in a race: eggs, hay bales and slicks lie on the road until they are hit or their time is up;
+// rockets run along it (systems/loose_rocket.ts); tomatoes, pies and nests follow the course (systems/road_flight.ts).
+// A kart one touches is hit (systems/being_hit.ts), unless what trails behind it takes the blow. Slicks hit nobody:
+// each is a real patch of mud or ice (its Surface Layer), so the tyres and the physics do the rest. A thing let go of
+// with a wall close by lands on the kart that let it go, so it can't hit that one until the two have been apart. A
+// Honk knocks away whatever is loose about its kart, but for slicks and its own. All of them go when the race is
+// over, or starts again.
 //
 // Runs in `act`, after the sacks and before systems/items.ts carries out what happened.
-import { MUD, ROCKET, EGG, RULES } from "../data/items";
-import { bounced, nearest, touches } from "./item_rules";
-import { hitKart } from "./being_hit";
-import { RACE, field, isKart } from "./items_field";
+import { BALE, EGG, HONK, ICE, MUD, NEST, PIE, ROCKET, RULES, TOMATO } from "../data/items";
+import { nearest, touches } from "./item_rules";
+import { awayFrom, honkOf } from "./chase_rules";
+import { MISSED, TAKEN, hitKart } from "./being_hit";
+import { RACE, field } from "./items_field";
+import { ROCKET_SIZE, flyRocket, knock, tumble } from "./loose_rocket";
+import { fliesCourse, flyCourse } from "./road_flight";
 
 const L = pw.component("loose_item");
-const l = Object.fromEntries(["kind", "age", "goingX", "goingZ", "falling", "bounces"].map((n) => [n, L.property(n)]));
+const l = Object.fromEntries(["kind", "age", "by", "apart", "knocked", "chases"].map((n) => [n, L.property(n)]));
 const position = pw.vec3("transform", "position");
-const rotation = pw.quat("transform", "rotation");
+const scale = pw.vec3("transform", "scale");
 
-/** How big an egg and a rocket are to touch, and how high over the road a rocket runs, in metres. */
-const SIZE = 0.28;
-const RUNS = 0.4;
-/** A surface at least this upright is a wall: the share of its facing that is up. */
-const WALL = 0.6;
-const GRAVITY = 18;
+const LASTS = {
+  [EGG]: RULES.eggLasts, [ROCKET]: RULES.rocketLasts, [MUD]: RULES.mudLasts, [BALE]: RULES.baleLasts, [ICE]: RULES.iceLasts,
+  [HONK]: RULES.honkLasts, [TOMATO]: RULES.tomatoLasts, [PIE]: RULES.pieLasts, [NEST]: RULES.nestLasts,
+};
+/** What can touch a kart: how big each is, and how far over its foot its middle is, in metres. A bale is too tall to hop. */
+const TOUCHES = {
+  [EGG]: { size: 0.28, up: 0 }, [ROCKET]: { size: ROCKET_SIZE, up: 0 }, [BALE]: { size: 0.45, up: 0.4 },
+  [TOMATO]: { size: 0.3, up: 0 }, [NEST]: { size: 0.6, up: 0 },
+};
+/** What a Honk leaves where it is: the slicks, which are part of the road, and other Honks. */
+const STAYS = [MUD, ICE, HONK];
 
-/** Moves a rocket on over one tick; false once it has bounced its last. */
-function fly(o, dt, physics) {
-  const age = o.get(l.age);
-  let going = [o.get(l.goingX), o.get(l.goingZ)];
-  if (age === 0) {
-    const nose = pw.rotateVector([0, 0, -1], o.get(rotation));
-    const flat = Math.hypot(nose[0], nose[2]) || 1;
-    going = [(nose[0] / flat) * RULES.rocketStart, (nose[2] / flat) * RULES.rocketStart];
-  }
-  const was = Math.hypot(...going);
-  const speed = Math.min(RULES.rocketTop, was + RULES.rocketGain * dt);
-  going = going.map((v) => (v / was) * speed);
+const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
-  const at = o.get(position);
-  const step = speed * dt;
-  const wall = physics.ray(at, [going[0] / speed, 0, going[1] / speed], step + SIZE, { exclude: o });
-  if (wall !== null && Math.abs(wall.normal[1]) < WALL && !isKart(wall.object)) {
-    const n = o.get(l.bounces) + 1;
-    if (n > RULES.rocketBounces) return false;
-    o.set(l.bounces, n);
-    going = bounced(going, wall.normal);
-    // It turns where it is, and goes on from there next tick.
-  } else {
-    at[0] += going[0] * dt;
-    at[2] += going[1] * dt;
-  }
-  // Along the ground, or falling to it where it drops away.
-  const ground = physics.ray([at[0], at[1] + 0.6, at[2]], [0, -1, 0], 40, { exclude: o });
-  let falling = o.get(l.falling) + GRAVITY * dt;
-  let y = at[1] - falling * dt;
-  if (ground !== null && !isKart(ground.object) && y <= ground.point[1] + RUNS) {
-    y = ground.point[1] + RUNS;
-    falling = 0;
-  }
-  o.set(position, [at[0], y, at[2]]);
-  o.set(rotation, pw.axisAngle([0, 1, 0], Math.atan2(-going[0], -going[1])));
-  o.set(l.goingX, going[0]);
-  o.set(l.goingZ, going[1]);
-  o.set(l.falling, falling);
-  return true;
+/** The ring a Honk sends out, over the kart that honked, as wide as the Honk has reached. */
+function ring(o, age) {
+  const kart = field.karts.find((k) => k.number > 0 && k.number === o.get(l.by));
+  if (kart === undefined) return;
+  const wide = honkOf(kart.racer).reach * Math.min(1, 0.2 + (0.8 * age) / RULES.honkLasts);
+  o.set(position, [kart.at[0], kart.at[1] + 0.3, kart.at[2]]);
+  o.set(scale, [wide, wide, wide]);
 }
 
-const LASTS = { [EGG]: RULES.eggLasts, [ROCKET]: RULES.rocketLasts, [MUD]: RULES.mudLasts };
+/** One loose item over one tick; false once it is gone. */
+function step(o, kind, dt, physics) {
+  const age = o.get(l.age);
+  if (age >= (LASTS[kind] ?? 0)) return false;
+  const from = o.get(position);
+  // Whose it is, by where it was let go of: a kart says where that is, as no object can be passed between systems.
+  if (age === 0) o.set(l.by, field.karts.find((k) => k.own !== null && k.own.every((v, c) => v === from[c]))?.number ?? 0);
+  const by = o.get(l.by);
+  o.set(l.age, age + dt);
+  if (o.get(l.knocked) > 0) return tumble(o, dt);
+  if (kind === HONK) ring(o, age);
+  if (!STAYS.includes(kind)) {
+    const honker = field.karts.find((k) => k.honks && k.number !== by && distance(k.at, from) <= honkOf(k.racer).reach);
+    if (honker !== undefined) {
+      knock(o, awayFrom(honker.at, from, honker.forward));
+      return true;
+    }
+  }
+
+  let flight = null;
+  if (kind === ROCKET && !flyRocket(o, age, dt, physics)) return false;
+  if (fliesCourse(kind)) {
+    flight = flyCourse(o, kind, dt, physics);
+    if (flight === null) return false;
+  }
+  // A nest comes down on the leader: a hay bale takes it, and is all that does.
+  if (flight !== null && flight.strikes >= 0) return hitKart(flight.strikes, from, true) !== TAKEN;
+  // Hornets are heard coming.
+  if (kind === NEST && Math.floor(age * 2) !== Math.floor((age - dt) * 2)) o.play(pw.sound("Hornets"));
+  const touch = TOUCHES[kind];
+  if (touch === undefined || flight?.over === true) return true;
+
+  const to = o.get(position), at = [to[0], to[1] + touch.up, to[2]];
+  const meets = (k) => touches(at, touch.size, k, [0, 1, 2].map((c) => to[c] - from[c] - k.velocity[c] * dt));
+  const owner = by > 0 ? field.karts.findIndex((k) => k.number === by) : -1;
+  if (owner >= 0 && o.get(l.apart) === 0 && !meets(field.karts[owner])) o.set(l.apart, 1);
+  // A nest never turns on the one who sent it, nor strikes the leader on its way in: it hangs over them first.
+  const spares = (i) => (i === owner && (kind === NEST || o.get(l.apart) === 0)) || (kind === NEST && field.karts[i].number === o.get(l.chases));
+  const hit = nearest(at, field.karts, (k, i) => k.on && !k.safe && !spares(i) && meets(k));
+  if (hit < 0) return true;
+  const became = hitKart(hit, from, kind === NEST);
+  // A nest goes on through whoever is in its way; the rest are spent.
+  return became === MISSED || (kind === NEST && became !== TAKEN);
+}
 
 pw.registerSystem("loose items", { includeComponents: ["loose_item"] }, ({ objects, physics }) => {
-  const dt = objects.dt;
   field.loose = 0;
   for (const o of objects) {
-    const kind = o.get(l.kind);
-    const from = o.get(position);
     // Before a race is on, what lies about is the last one's.
-    if (field.stage < RACE || o.get(l.age) >= (LASTS[kind] ?? 0) || (kind === ROCKET && !fly(o, dt, physics))) {
-      o.despawn();
-      continue;
-    }
-    field.loose += 1;
-    o.set(l.age, o.get(l.age) + dt);
-    if (kind === MUD) continue;
-    const at = o.get(position);
-    const meets = (k) => touches(at, SIZE, k, [0, 1, 2].map((c) => at[c] - from[c] - k.velocity[c] * dt));
-    // Whose it is, by where it was: a kart says where its own is, as no object can be passed between systems.
-    const owner = field.karts.findIndex((k) => k.own !== null && k.own.every((v, c) => v === from[c]));
-    if (owner >= 0 && !meets(field.karts[owner])) field.apart.add(owner);
-    const by = nearest(at, field.karts, (k, i) => k.on && !k.safe && i !== owner && meets(k));
-    if (by < 0) continue;
-    // Spent, whatever became of it: what the kart trails may have taken it.
-    hitKart(by, from);
-    o.despawn();
+    if (field.stage < RACE || !step(o, o.get(l.kind), objects.dt, physics)) o.despawn();
+    else field.loose += 1;
   }
 });

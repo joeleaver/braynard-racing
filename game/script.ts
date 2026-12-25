@@ -55,5 +55,6 @@ import "./systems/dev_view";
 import "./systems/precipitation";
 import "./systems/music";
 import "./systems/race_finish";
+import "./systems/splats";
 import "./systems/radio";
 import "./systems/telemetry";

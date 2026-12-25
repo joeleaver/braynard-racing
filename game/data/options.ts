@@ -12,6 +12,7 @@ export const OPTIONS = {
   colourSafe: [256, "access", false],
   minimap: [512, "game", false],
   showSpeed: [1024, "game", false],
+  softSplats: [2048, "access", false],
 };
 
 /** Whether an option is on in a seat's `opts`. */

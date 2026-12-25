@@ -5,6 +5,7 @@
 //
 // Runs in `act`, before the rivals read the road and before the three of those.
 import { courseAt, lapOf } from "../data/courses";
+import { RULES } from "../data/items";
 import { RACING } from "./state";
 import { lineOfCourse } from "./race_line";
 
@@ -16,20 +17,23 @@ export const field = {
   clock: 0,
   /**
    * Every kart, in the order its systems are handed them: { on (whether items count for it now), at, forward, right,
-   * up, velocity, course, along (metres driven since the start), place, human, trails (holds something behind it),
-   * safe (nothing hits it now), row (of sacks, that it took one from and is still at), own (where the thing it let go
-   * of last is, while that can't hit it yet; or null) }.
+   * up, velocity, course, along (metres driven since the start), d (metres along the course's line), number (which
+   * kart of the race it is, from 1; 0 out of one), place, human, racer, trails (the item trailing behind it, 0 for
+   * none), safe (nothing hits it now), row (of sacks, that it took one from and is still at), honks (its Honk is
+   * knocking things away), honked (since last tick), own (where the thing it let go of last tick is; or null) }.
    */
   karts: [],
   /** The karts, by their place in `karts`, that drove through a sack this tick. */
   taken: new Set(),
   /** The row each kart is at now, having taken a sack of it: 0 for none (systems/item_rules.ts, `sharedOut`). */
   rows: [],
-  /** The karts that have been apart from what they let go of last: from now on it hits them too. */
-  apart: new Set(),
-  /** The karts hit this tick, and those whose held item took the hit. */
+  /** The karts hit this tick, and those whose trailed item took the hit: systems/being_hit.ts puts them here. */
   hit: new Set(),
   blocked: new Set(),
+  /** The karts a pie is passing over this tick. */
+  splatted: new Set(),
+  /** What is after each kart that something is after, by the kart's place in `karts`: { kind, in (seconds until it arrives) }, the soonest of several. */
+  chasers: new Map(),
   /** How many sacks there are, how many of them are taken, and how many loose items, for the race's card. */
   sacks: 0,
   empty: 0,
@@ -47,9 +51,12 @@ export const isKart = (o) => o !== null && o.get(topSpeed) > 0;
 
 const fieldsOf = (component, names) => Object.fromEntries(names.map((n) => [n, component.property(n)]));
 const r = fieldsOf(pw.component("road_race"), ["course", "stage", "clock"]);
-const k = fieldsOf(pw.component("kart"), ["course", "phase", "clock", "startDelay", "finished", "progress", "place", "human"]);
+const k = fieldsOf(pw.component("kart"), ["course", "phase", "clock", "startDelay", "finished", "progress", "place", "human", "racer"]);
 const safe = pw.field("kart_items", "safe");
 const row = pw.field("kart_items", "row");
+const number = pw.field("kart_items", "number");
+const trailKind = pw.field("kart_items", "trailKind");
+const honk = pw.field("kart_items", "honk");
 const trail = pw.object("kart_items", "trail");
 const letGo = pw.object("kart_items", "letGo");
 const position = pw.vec3("transform", "position");
@@ -57,7 +64,7 @@ const rotation = pw.quat("transform", "rotation");
 
 pw.registerSystem("items: race", { includeComponents: ["road_race"] }, ({ objects }) => {
   Object.assign(field, { course: 0, stage: 0, clock: 0, karts: [], sacks: 0, empty: 0, loose: 0, standing: [], rows: [] });
-  for (const set of [field.taken, field.apart, field.hit, field.blocked]) set.clear();
+  for (const set of [field.taken, field.hit, field.blocked, field.splatted, field.chasers]) set.clear();
   for (const o of objects) {
     field.stage = o.get(r.stage);
     field.clock = o.get(r.clock);
@@ -66,22 +73,32 @@ pw.registerSystem("items: race", { includeComponents: ["road_race"] }, ({ object
 });
 
 pw.registerSystem("items: karts", { includeComponents: ["kart", "kart_items", "rigid_body"] }, ({ objects }) => {
-  field.karts = [...objects].map((kart) => {
+  // Each kart of a race has a number of its own for as long as it is in it, whoever else leaves.
+  const all = [...objects];
+  const numbers = all.map((kart) => (kart.get(k.course) > 0 ? kart.get(number) : 0));
+  all.forEach((kart, i) => {
+    for (let n = 1; kart.get(k.course) > 0 && numbers[i] === 0; n++) if (!numbers.includes(n)) numbers[i] = n;
+    if (kart.get(number) !== numbers[i]) kart.set(number, numbers[i]);
+  });
+  field.karts = all.map((kart, i) => {
     const n = kart.get(k.course);
     const line = n > 0 ? lineOfCourse(n) : null;
     const q = kart.get(rotation);
     const held = kart.get(trail);
     const own = kart.get(letGo);
+    const along = line === null ? 0 : kart.get(k.progress) * lapOf(courseAt(n), line);
+    const d = line === null ? 0 : courseAt(n).start + along;
     return {
       // Not while the grid gathers, for a race begun again: what was let go of then would land in the new one.
       on: kart.active && field.stage >= RACE && line !== null && kart.get(k.phase) === RACING && kart.get(k.clock) >= kart.get(k.startDelay) && kart.get(k.finished) === 0,
       at: kart.get(position), forward: pw.rotateVector([0, 0, -1], q), right: pw.rotateVector([1, 0, 0], q), up: pw.rotateVector([0, 1, 0], q),
       velocity: kart.rigidBody.velocity,
-      course: n, along: line === null ? 0 : kart.get(k.progress) * lapOf(courseAt(n), line),
-      place: kart.get(k.place), human: kart.get(k.human),
-      trails: held !== null && held.exists,
+      course: n, along, d: line !== null && line.closed ? ((d % line.length) + line.length) % line.length : d,
+      number: numbers[i], place: kart.get(k.place), human: kart.get(k.human), racer: kart.get(k.racer),
+      trails: held !== null && held.exists ? kart.get(trailKind) : 0,
       safe: kart.get(safe) > 0,
       row: kart.get(row),
+      honks: kart.get(honk) > 0, honked: kart.get(honk) > RULES.honkLasts - 1 / 120,
       own: own !== null && own.exists ? own.get(position) : null,
     };
   });

@@ -18,9 +18,9 @@ import { colourOf, rivalsObey, stopLines } from "./signals";
 import { turnOf } from "./course_line";
 import { placeOn } from "./race_line";
 import { field } from "./items_field";
-import { laneForSack } from "./item_rules";
+import { handsOf, laneForSack } from "./item_rules";
 import { hazards } from "./hazards";
-import { laneClear } from "./hazard_rules";
+import { laneClear, metresTo } from "./hazard_rules";
 
 const K = pw.component("kart");
 const V = pw.component("rival");
@@ -33,6 +33,7 @@ const r = Object.fromEntries(
 );
 const slot = pw.field("kart_items", "item");
 const spun = pw.field("kart_items", "spun");
+const splat = pw.field("kart_items", "splat");
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
 
@@ -115,6 +116,8 @@ const nearby = pw.sphere(3.5);
 const PARK_FIRST = 35;
 const PARK_GAP = 8;
 const PARK_BRAKING = 4;
+/** The ground kept loaded about each kart this drives in a race, in metres. */
+const KEPT = 150;
 /** How hard a rival brakes for being over its pace, of 1: well under what ends a boost (systems/kart.ts). */
 const EASE = 0.15;
 
@@ -163,6 +166,8 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
     // A kart a player is driving is theirs, until it has finished a course: the game pulls it up for them.
     const done = kart.get(k.course) > 0 && kart.get(k.finished) > 0;
     if (kart.get(k.human) !== 0 && !done) continue;
+    // Its road stays loaded however far off the players are: else physics stops for it 1.1 km from all of them.
+    if (kart.get(k.course) > 0) pw.keepLoaded(kart, KEPT);
     const near = placeOn(kart);
     if (near === null) continue;
     const line = near.line;
@@ -196,9 +201,12 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
     const to = [aimAt[0] - at[0], aimAt[1] - at[1], aimAt[2] - at[2]];
     const across = to[0] * right[0] + to[1] * right[1] + to[2] * right[2];
     const along = to[0] * forward[0] + to[1] * forward[1] + to[2] * forward[2];
-    // Unsteady hands: an error that wanders slowly, pulled back toward none.
+    // Unsteady hands: an error that wanders slowly, pulled back toward none, and further with mud in its face.
+    const muddy = kart.get(splat);
+    const toHazard = muddy > 0 ? Math.min(...hazards.list.map((h) => metresTo(h, near.d, line.closed ? line.length : Infinity) ?? Infinity)) : Infinity;
+    const hands = handsOf(muddy, toHazard);
     let shake = kart.get(r.shake);
-    shake += -shake * 1.2 * dt + kart.get(r.wobble) * 0.25 * Math.sqrt(dt) * noise();
+    shake += -shake * 1.2 * dt + kart.get(r.wobble) * hands.wanders * 0.25 * Math.sqrt(dt) * noise();
     let angle = Math.atan2(across, along) + shake;
 
     // A barger leans into a kart close alongside, the nearer the harder.
@@ -232,7 +240,9 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
     // each. It brakes hard for the road alone: over its pace on a clear straight, as when a boost has just run out,
     // it eases down to it.
     const brakeRate = kart.get(r.braking);
-    const pace = kart.get(k.topSpeed) * kart.get(r.pace) + (kart.get(k.boost) > 0 ? kart.get(k.boostSpeed) : 0);
+    // With mud in its face it eases off, though never in a boost.
+    const boosts = kart.get(k.boost) > 0;
+    const pace = kart.get(k.topSpeed) * kart.get(r.pace) * (boosts ? 1 : hands.eases) + (boosts ? kart.get(k.boostSpeed) : 0);
     let limit = Infinity;
     const reach = 8 + Math.max(0, speed) * 1.6;
     const step = 2;

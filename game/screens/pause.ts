@@ -106,7 +106,7 @@ const QUIT = 8;
 const KEYS = [
   ["Steer, throttle, brake", "WASD or the arrows · left stick and triggers"],
   ["Drift (let go for a mini-turbo)", "Space or Shift · right bumper or B"],
-  ["Use an item (hold to keep an egg or a carrot behind you)", "E or F · X or left bumper"],
+  ["Use an item (hold to keep an egg, a carrot or a hay bale behind you)", "E or F · X or left bumper"],
   ["Back on the road", "R · Back"],
   ["County map", "M · Y"],
   ["Radio station", "the , and . keys · d-pad left and right"],
@@ -311,8 +311,9 @@ function accessSection(me) {
     toggle(me, "bigText", "Bigger text in menus", 4),
     toggle(me, "subtitles", "Subtitles for what the racers say", 16),
     toggle(me, "reduceMotion", "Less camera shake and wobble", 8),
+    toggle(me, "softSplats", "Softer mud splats on your screen", 2048),
     toggle(me, "colourSafe", "Colour-blind-safe markers", 256),
-    label({ class: "pdim" }, "Bigger text works now; the others take effect as their parts of the game arrive."),
+    label({ class: "pdim" }, "Bigger text and softer splats work now; the others take effect as their parts of the game arrive."),
   ];
 }
 

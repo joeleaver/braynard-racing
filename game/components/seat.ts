@@ -61,7 +61,7 @@ pw.defineComponent("seat", {
   // Settings (systems/settings.ts, the pause menu's Settings tab).
   settingsApplied: pw.int(0, { group: "Settings", doc: "1 once this player's saved sound and picture settings have been put back this visit." }),
   setSub: pw.int(0, { group: "Settings", doc: "The Settings tab's section: 0 Controls, 1 Sound, 2 Picture, 3 Accessibility, 4 Game." }),
-  opts: pw.int(0, { group: "Settings", doc: "Options on, one bit each: 1 drift toggles, 2 auto-accelerate, 4 big text, 8 reduced motion, 16 subtitles, 32 mph, 64 ghosts, 128 friends' ghosts, 256 colour-safe markers, 512 the minimap, 1024 the speed on the HUD." }),
+  opts: pw.int(0, { group: "Settings", doc: "Options on, one bit each: 1 drift toggles, 2 auto-accelerate, 4 big text, 8 reduced motion, 16 subtitles, 32 mph, 64 ghosts, 128 friends' ghosts, 256 colour-safe markers, 512 the minimap, 1024 the speed on the HUD, 2048 softer mud splats." }),
   confirmClear: pw.int(0, { group: "Settings", doc: "Delete my save: 0 not asked, 1 asked once, 2 asked twice." }),
   // This player's controls for each action, for the screen: labels joined by "|", "*" before the one
   // being listened for and "~" before one they changed. (A card's text holds 256 bytes, so one per action.)
@@ -75,6 +75,8 @@ pw.defineComponent("seat", {
   bindMap: pw.text("", { group: "Settings", doc: "The county map's controls." }),
   driftLatch: pw.int(0, { group: "Settings", doc: "With drift as a toggle: 1 while drift is on." }),
   driftWas: pw.int(0, { group: "Settings", doc: "With drift as a toggle: 1 while the drift button was down last tick." }),
+
+  splat: pw.float(0, { unit: "s", group: "Race", doc: "Seconds of mud left on this player's screen, copied from their kart (systems/splats.ts)." }),
 
   // The radio (systems/radio.ts, screens/radio.ts).
   radioStation: pw.int(0, { group: "Radio", doc: "The station this player is tuned to, 1 up in data/radio.ts's order, kept in their save; 0 while nobody is here." }),

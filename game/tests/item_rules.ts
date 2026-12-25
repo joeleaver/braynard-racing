@@ -1,5 +1,6 @@
-// The rules of items worked out without a race: the draw, the button, what hits what, and where sacks stand.
-import { CARROT, EGG, ITEMS, MUD, ROCKET, RULES, drawn, weightsAt } from "../data/items";
+// The rules of items worked out without a race: the draw, the button, what hits what, and where sacks stand. Those of
+// what chases a kart, a Honk and the mud on a screen are tests/chase_rules.ts.
+import { BUNCH, CARROT, CARTON, CRATE, EGG, BALE, HONK, ICE, ITEMS, MUD, NEST, PIE, ROCKET, RULES, TOMATO, countOf, drawn, oneOf, weightsAt } from "../data/items";
 import { bounced, clearAhead, fromBehind, laneForSack, nearest, pressed, rivalAsks, sharedOut, spinFrom, touches } from "../systems/item_rules";
 import { rowsOf, sacksOf } from "../systems/course_sacks";
 import { trackLine } from "../systems/course_line";
@@ -11,7 +12,10 @@ test("the draw gives defence in front, attack in the middle and carrots at the b
   const most = (behind) => { const w = weightsAt(behind); return w.indexOf(Math.max(...w)) + 1; };
   expect(most(0)).toBe(EGG);
   expect(most(30)).toBe(ROCKET);
-  expect(most(200)).toBe(CARROT);
+  expect(most(200)).toBe(BUNCH);
+  // Whoever leads gets nothing to throw at a kart ahead, and the last gets nothing to guard their back.
+  for (const item of [TOMATO, CRATE, PIE, NEST]) expect(weightsAt(0)[item - 1]).toBe(0);
+  for (const item of [EGG, CARTON, BALE, MUD, ICE]) expect(weightsAt(200)[item - 1]).toBe(0);
   // Out in front of the first column and past the last, the ends' own weights.
   expect(weightsAt(-5)).toEqual(ITEMS.map((i) => i.weights[0]));
   expect(weightsAt(5000)).toEqual(ITEMS.map((i) => i.weights[3]));
@@ -21,14 +25,14 @@ test("the draw gives defence in front, attack in the middle and carrots at the b
 
 test("each item is drawn as often as its weight says, and one that weighs nothing never", () => {
   for (const behind of [0, 60, 200]) {
-    const count = [0, 0, 0, 0], n = 10000;
+    const count = ITEMS.map(() => 0), n = 10000;
     for (let i = 0; i < n; i++) count[drawn(behind, i / n) - 1]++;
     const weights = weightsAt(behind), sum = weights.reduce((a, b) => a + b, 0);
     count.forEach((c, i) => close(c / n, weights[i] / sum, 0.001));
   }
   // The very end of the range is still an item that can be drawn there.
-  expect(drawn(200, 1)).toBe(CARROT);
-  expect(drawn(0, 1)).toBe(MUD);
+  expect(drawn(200, 1)).toBe(NEST);
+  expect(drawn(0, 1)).toBe(HONK);
 });
 
 /** Presses the button by `asks`, a tick each, and says at which ticks the item was used and trailed. */
@@ -45,8 +49,14 @@ function played(item, asks) {
 }
 const down = (n) => Array(n).fill(true), off = (n) => Array(n).fill(false);
 
-test("a tap uses an item once; an egg or a carrot held trails until the button is let go", () => {
-  for (const item of [EGG, CARROT]) {
+test("a carton is three eggs, a bunch three carrots and a crate three tomatoes; the rest are one of themselves", () => {
+  expect([CARTON, BUNCH, CRATE].map((n) => [oneOf(n), countOf(n)])).toEqual([[EGG, 3], [CARROT, 3], [TOMATO, 3]]);
+  for (const n of [EGG, ROCKET, CARROT, MUD, BALE, ICE, HONK, TOMATO, PIE, NEST]) expect([oneOf(n), countOf(n)]).toEqual([n, 1]);
+  expect(ITEMS.map((i) => i.id)[NEST - 1]).toBe("nest");
+});
+
+test("a tap uses an item once; an egg, a carrot or a bale held trails until the button is let go", () => {
+  for (const item of [EGG, CARROT, BALE]) {
     expect(played(item, [...down(3), ...off(3)])).toEqual({ used: [3], trailed: [] });
     const long = played(item, [...down(40), ...off(3)]);
     expect(long.used).toEqual([40]);
@@ -54,7 +64,7 @@ test("a tap uses an item once; an egg or a carrot held trails until the button i
     expect(long.trailed[long.trailed.length - 1]).toBe(39);
   }
   // The others go as the button goes down, once however long it is held.
-  for (const item of [ROCKET, MUD]) expect(played(item, [...down(40), ...off(3)])).toEqual({ used: [0], trailed: [] });
+  for (const item of [ROCKET, MUD, CARTON, BUNCH, CRATE, ICE, HONK, TOMATO, PIE, NEST]) expect(played(item, [...down(40), ...off(3)])).toEqual({ used: [0], trailed: [] });
 });
 
 test("a button already down when an item lands does nothing until it is let go and pressed again", () => {
@@ -124,6 +134,45 @@ test("a rival holds an egg against a follower, drops it under its nose, and aims
   expect(rivalAsks({ ...it, item: MUD, others: [[-10, 1]] }).ask).toBe(true);
   // Nothing is kept for ever, whoever is about.
   for (const item of [EGG, ROCKET, CARROT, MUD]) expect(rivalAsks({ ...it, item, had: 13 }).ask).toBe(true);
+});
+
+test("a rival uses the rest of the items as a player would", () => {
+  const it = { had: 5, held: 0, wait: 1, others: [], place: 4, fast: false };
+  // Three eggs trail by themselves: one is dropped when a kart is close behind.
+  expect(rivalAsks({ ...it, item: CARTON }).ask).toBe(false);
+  expect(rivalAsks({ ...it, item: CARTON, others: [[-6, 1]] }).ask).toBe(true);
+  // With nobody about they aren't sat on either: three go in the time one would.
+  expect(rivalAsks({ ...it, item: CARTON, had: 9 }).ask).toBe(true);
+  expect(rivalAsks({ ...it, item: EGG, held: 1, had: 9, place: 1 }).ask).toBe(true);
+  expect(rivalAsks({ ...it, item: CRATE, had: 4.5 }).ask).toBe(true);
+  expect(rivalAsks({ ...it, item: TOMATO, had: 4.5 }).ask).toBe(false);
+  expect(rivalAsks({ ...it, item: BUNCH, fast: true }).ask).toBe(true);
+  expect(rivalAsks({ ...it, item: BUNCH, had: 3 }).ask).toBe(false);
+  // A bale is held in front, against a follower and against what chases it, and not let go under its nose.
+  expect(rivalAsks({ ...it, item: BALE }).ask).toBe(false);
+  expect(rivalAsks({ ...it, item: BALE, place: 1 }).ask).toBe(true);
+  expect(rivalAsks({ ...it, item: BALE, held: 3, others: [[-6, 0]] }).ask).toBe(true);
+  expect(rivalAsks({ ...it, item: BALE, held: 3, had: 25 }).ask).toBe(false);
+  expect(rivalAsks({ ...it, item: BALE, held: 3, had: 25, chased: { kind: NEST, in: 1 } }).ask).toBe(true);
+  // An egg stays up against a tomato, though somebody is close behind.
+  expect(rivalAsks({ ...it, item: EGG, held: 1, others: [[-6, 0]], chased: { kind: TOMATO, in: 1 } }).ask).toBe(true);
+  // A Honk waits for the last moment, and for a kart alongside; the leader keeps it for a nest.
+  expect(rivalAsks({ ...it, item: HONK, chased: { kind: NEST, in: 2 } }).ask).toBe(false);
+  expect(rivalAsks({ ...it, item: HONK, chased: { kind: NEST, in: 0.3 } }).ask).toBe(true);
+  expect(rivalAsks({ ...it, item: HONK, others: [[1, 2]] }).ask).toBe(true);
+  expect(rivalAsks({ ...it, item: HONK, others: [[1, 2]], place: 1 }).ask).toBe(false);
+  for (const item of [TOMATO, CRATE, PIE]) {
+    expect(rivalAsks({ ...it, item, others: [[30, 4]] })).toEqual({ ask: true, back: false });
+    expect(rivalAsks({ ...it, item, had: 3, others: [[-10, 0]] }).ask).toBe(false);
+  }
+  expect(rivalAsks({ ...it, item: ICE, others: [[-10, 1]] }).ask).toBe(true);
+  expect(rivalAsks({ ...it, item: NEST }).ask).toBe(true);
+  expect(rivalAsks({ ...it, item: NEST, place: 1 }).ask).toBe(false);
+  // Nothing is kept for ever, leading or not.
+  for (let item = 1; item <= ITEMS.length; item++) for (const place of [1, 4]) {
+    const kept = rivalAsks({ ...it, item, place, had: 25 }).ask;
+    expect(kept).toBe(true);
+  }
 });
 
 test("every racer sees a clear straight for a boost, and none does in a corner or a drift", () => {

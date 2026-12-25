@@ -19,7 +19,7 @@ pw.defineComponent("road_race", {
   pieces: pw.int(0, { group: "Tally", doc: "Closed roads, barriers, arrow boards and the other pieces standing for a race." }),
   sacks: pw.int(0, { group: "Tally", doc: "Feed sacks standing for a race, the taken ones too." }),
   empty: pw.int(0, { group: "Tally", doc: "How many of those are taken and not back yet." }),
-  loose: pw.int(0, { group: "Tally", doc: "Eggs, rockets and mud slicks about." }),
+  loose: pw.int(0, { group: "Tally", doc: "Items let go of and still about: eggs, rockets, slicks and the rest." }),
   cows: pw.int(0, { group: "Tally", doc: "Cows crossing for a race, the ones in their sheds too." }),
   hearing: pw.int(0, { group: "Tally", doc: "Players who hear the race song." }),
   waiting: pw.int(0, { group: "Tally", doc: "Players at a start area who can't start its race now, and are told why." }),

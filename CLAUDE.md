@@ -10,6 +10,13 @@ featured and polished, so it sets the quality bar.
   goes in. **It holds code only** (Joe, 2026-12-22): `art/`, `audio/`, `game/assets/` and the launcher's pictures
   are git-ignored and live on disk, copied to `/mnt/data/braynard-racing-assets/`. Never add them, and never check out
   a commit from before that change here: coming back deletes them.
+- **Work live in the one open Playweft editor, everyone at once.** Make a change, look at it, fix it. No copies of the
+  project, no second or hidden editors, no branches or worktrees for the game, no turns. Each session has its own open
+  scene, Play and undo; code, blueprints, materials and the sky are shared by every scene, so change the shared one.
+  Anything slow (over a minute or two) or impossible live is a Playweft fault to report, not a reason to work elsewhere.
+  Stop every Play you start. `setView` and `showSceneInWindow` move Joe's window: use them only to show Joe something. The
+  master session commits. Read the full guide before working in the editor or briefing an agent: Pimble, Knowledge
+  base, "Working in Playweft" (`pimble:1dacd405-1685-43fc-9730-d302dcc09a15/bad305cb-0e00-43d5-b051-ef5528f599cb`).
 - **Game code lives here; the engine lives in `../playweft`.** A gap found here becomes a **general** Playweft
   feature (its own PR there, following its CLAUDE.md) or a card on the Playweft Overboard board tagged
   `braynard-racing`. Never a Braynard-only hack in the engine. Braynard sessions may open those Playweft PRs and

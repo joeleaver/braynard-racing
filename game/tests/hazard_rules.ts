@@ -4,7 +4,7 @@ import { COURSES } from "../data/courses";
 import { COWS, HOIST } from "../data/hazards";
 import { rowsOf } from "../systems/course_sacks";
 import { DRIVERS } from "./hazard_drivers";
-import { baleAt, baleDoes, cowAt, laneClear, meets, metresTo, openBeside, shoved, takenBy } from "../systems/hazard_rules";
+import { baleAt, baleDoes, cowAt, encounter, fileAt, laneClear, leapAt, leapFrom, meets, metresTo, openBeside, shoved, springing, takenBy } from "../systems/hazard_rules";
 import { NO_SACKS, clearOfHazards, hazardGround, hazardProblem, placeAt, signsOf } from "../systems/hazard_places";
 
 const DT = 1 / 60;
@@ -77,11 +77,226 @@ test("a touch counts from every side, but not from over it or under it", () => {
   expect(meets({ ...box, at: [0, HOIST.clears, 0] }, kart([0, 0, 0]))).toBe(false);
 });
 
+test("a cow or a bale touches only a kart in the race, and one that is safe only makes it get out of the way", () => {
+  const box = { at: [0, 0, 0], across: [1, 0], half: [COWS.long, COWS.wide], high: COWS.high };
+  const kart = (on, safe, x = 0) => ({ on, safe, at: [x, 0, 0], forward: [0, 0, -1], right: [1, 0, 0] });
+  expect(encounter(box, kart(true, false))).toBe("hits");
+  expect(encounter(box, kart(true, true))).toBe("dodges");
+  for (const safe of [true, false]) {
+    // Driving round the county, not off the line yet, or home.
+    expect(encounter(box, kart(false, safe))).toBe("clear");
+    expect(encounter(box, kart(true, safe, 5))).toBe("clear");
+  }
+});
+
 test("a cow shoves a kart to the side it was on, and takes a third of its speed", () => {
   expect(shoved([0, 1, -20], [1, 0], 0.4)).toEqual([COWS.shove, 1, -20 * COWS.keeps]);
   expect(shoved([0, 1, -20], [1, 0], -0.4)[0]).toBe(-COWS.shove);
   // Dead in the middle: behind the cow, which walks to the left.
   expect(shoved([0, 0, 0], [1, 0], 0)[0]).toBeGreaterThan(0);
+});
+
+/** The chase camera is about this far behind its kart, in metres, and needs this much clear to each side of it. */
+const FOLLOWS = 5.2;
+const CLEAR = 0.5;
+/** A kart's middle is no further than this from the road's, in metres. */
+const ROAD = HALF - 0.55;
+/** Checks that cow `i` of `file` (how all have leapt), just touched at `clock` by a kart in lane `kart`, gets out of the way of it and its camera, on the side of it the cow was on. */
+function clears(file, i, clock, kart, side) {
+  // The kart is shoved the other way; the camera is counted as if it weren't.
+  const at = (t) => cowAt(i, clock + t, file);
+  expect(at(0.1).up).toBeGreaterThan(0.8);
+  expect(file[i].went).toBe(side);
+  // From the slowest a kart that is racing has been left at by a cow's shove, up.
+  for (const speed of [5.5, 10, 14, 20]) {
+    const arrives = (FOLLOWS + 1.25) / speed;
+    for (const t of [arrives - 0.05, arrives, arrives + 0.05, arrives + 0.1]) {
+      const { lane, out } = at(t);
+      if (out) expect(side * (lane - kart)).toBeGreaterThan(COWS.long + CLEAR);
+    }
+  }
+}
+/** Every place along a cow in lane `lane` where a kart on the road can touch it: [how far right of the cow's middle, the side of the kart the cow is on]. */
+const touches = (lane) => [-1.6, -1.2, -0.8, -0.4, -0.05, 0.05, 0.4, 0.8, 1.2, 1.6].filter((past) => Math.abs(lane + past) <= ROAD).map((past) => [past, past < 0 ? 1 : -1]);
+
+test("a touched cow is off the kart at once, on its own side of it, and out of the camera's way before that gets there", (game) => {
+  let n = 0;
+  for (let clock = 2; clock < 2 + COWS.apart / COWS.speed; clock += 0.1) {
+    for (let i = 0; i < COWS.count; i++) for (const [past, side] of touches(cowAt(i, clock).lane)) {
+      const file = [];
+      file[i] = leapFrom(i, clock, file, past);
+      clears(file, i, clock, cowAt(i, clock).lane + past, side);
+      n++;
+    }
+    game.run(1);
+  }
+  expect(n).toBeGreaterThan(300);
+});
+
+test("so is one touched again, by another kart, at any moment and place until it is back in the file, from either side", (game) => {
+  const n = { [-1]: 0, 1: 0 };
+  for (let clock = 2; clock < 2 + COWS.apart / COWS.speed; clock += 1.1) for (let i = 0; i < COWS.count; i++) for (const past of [-1.5, -0.1, 0.1, 1.5].filter((by) => Math.abs(cowAt(i, clock).lane + by) <= ROAD)) {
+    const once = [];
+    once[i] = leapFrom(i, clock, once, past);
+    for (let t = COWS.air + 0.01; t < 9 && leapAt(once[i], clock + t).aside !== 0; t += 0.17) {
+      const lane = cowAt(i, clock + t, once).lane;
+      for (const [again, side] of touches(lane)) {
+        const file = [...once];
+        file[i] = leapFrom(i, clock + t, file, again);
+        // Not a jerk: it starts from where it is.
+        expect(cowAt(i, clock + t, file).lane).toBeCloseTo(lane, 6);
+        clears(file, i, clock + t, lane + again, side);
+        n[side]++;
+      }
+      game.run(1);
+    }
+  }
+  expect(Math.min(n[-1], n[1])).toBeGreaterThan(200);
+});
+
+/** The least from one cow's middle to the next one's, in metres, of those that are out. */
+function closest(file) {
+  const lanes = file.filter((cow) => cow.out).map((cow) => cow.lane).sort((a, b) => a - b);
+  return Math.min(Infinity, ...lanes.slice(1).map((lane, i) => lane - lanes[i]));
+}
+
+test("two cows that leap towards each other come down clear of each other and of both karts", (game) => {
+  let n = 0;
+  // The one in front from a kart on its left and the one behind from one on its right, a moment apart, whichever is first.
+  for (let clock = 2; clock < 25.3; clock += 0.04) for (const [first, apart] of [[0, 0], [0, 0.1], [1, 0.1], [0, 0.5], [1, 0.5]]) {
+    const pair = [1, 0], pasts = [-0.05, 0.05], sides = [1, -1], file = [], karts = [];
+    const at = [first === 0 ? clock : clock + apart, first === 0 ? clock + apart : clock];
+    if (pair.some((i, k) => Math.abs(cowAt(i, at[k]).lane) > ROAD)) continue;
+    for (const k of [first, 1 - first]) {
+      karts[k] = cowAt(pair[k], at[k], file).lane + pasts[k];
+      file[pair[k]] = leapFrom(pair[k], at[k], file, pasts[k]);
+      // Half a second on, the first has left the second no room: that one goes over its kart, and is as clear of it.
+      if (apart <= 0.1) expect(file[pair[k]].went).toBe(sides[k]);
+    }
+    n++;
+    const both = Math.max(...at);
+    for (let t = both; t < both + 5; t += DT) expect(closest(fileAt(t, file))).toBeGreaterThan(2 * COWS.long);
+    for (const k of [0, 1]) expect(file[pair[k]].went * (cowAt(pair[k], both + COWS.air, file).lane - karts[k])).toBeGreaterThan(COWS.long + CLEAR);
+    if (n % 5 === 0) game.run(1);
+  }
+  expect(n).toBeGreaterThan(8);
+});
+
+/**
+ * The file from `clock` on for `seconds` with karts on its line: `karts(clock)` gives the lanes of those that are there.
+ * Each cow that comes to one leaps, as in systems/hazards.ts. Checks all along that no cow jerks or is in another, and
+ * that none is on the road when its place comes round. Gives { leaps: [{ i, at, kart, side, went, to (the lane) }], home (how many went into the left shed) }.
+ */
+function crossing(game, clock, seconds, karts) {
+  const file = [], leaps = [];
+  let was = fileAt(clock), home = 0;
+  for (const end = clock + seconds; clock < end; clock += DT) {
+    const now = fileAt(clock, file);
+    now.forEach((cow, i) => {
+      if (cow.out || was[i].out) expect(Math.abs(cow.lane - was[i].lane)).toBeLessThan(0.5);
+      if (was[i].out && !cow.out && cow.lane < 0) home++;
+      if (!cow.out || cow.up > 0) return;
+      for (const kart of karts(clock)) {
+        const past = kart - cow.lane;
+        if (Math.abs(past) >= COWS.long + 0.55 || file[i]?.at === clock) continue;
+        file[i] = leapFrom(i, clock, file, past);
+        leaps.push({ i, at: clock, kart, side: past < 0 ? 1 : -1, went: file[i].went, to: cowAt(i, clock + COWS.air, file).lane });
+      }
+    });
+    expect(closest(now)).toBeGreaterThan(2 * COWS.long);
+    was = now;
+    if (Math.floor(clock) !== Math.floor(clock - DT)) game.run(1);
+  }
+  return { leaps, home };
+}
+
+test("a cow doesn't walk home through a kart that stands there: it leaps back from it, and goes on when that has gone", (game) => {
+  // As long as an item's hit leaves a kart standing and safe, and some more.
+  const STANDS = 4;
+  for (const lane of [-3, 0, 3]) for (let clock = 3; clock < 3 + COWS.apart / COWS.speed; clock += 0.8) {
+    const { leaps, home } = crossing(game, clock, 24, (now) => (now < clock + STANDS ? [lane] : []));
+    for (const { side, went, kart, to } of leaps) {
+      expect(went).toBe(side);
+      expect(Math.abs(to - kart)).toBeGreaterThan(COWS.long + CLEAR);
+    }
+    // And none is kept for good: 24 s is a whole round.
+    expect(home).toBeGreaterThanOrEqual(COWS.count - 1);
+  }
+});
+
+test("nor is the file held up for good by one that never goes: a cow it has kept too long leaps over it, and home", (game) => {
+  for (const lane of [-3, 0, 3]) {
+    const { leaps, home } = crossing(game, 5, 70, () => [lane]);
+    const over = leaps.filter(({ side, went }) => went !== side);
+    expect(over.length).toBeGreaterThan(5);
+    for (const { went, kart, to } of leaps) expect(went * (to - kart)).toBeGreaterThan(COWS.long + CLEAR);
+    expect(home).toBeGreaterThan(8);
+  }
+});
+
+test("however often karts touch them, the cows stay near the road and go home", (game) => {
+  // Far more than a race has: one kart after another, each at the crossing as long as a kart takes over it, in lanes all over the road.
+  for (const every of [0.4, 0.7, 1.1]) {
+    const laneOf = (n) => ROAD * Math.sin(n * n * 1.7);
+    const { leaps, home } = crossing(game, 5, 60, (now) => (now < 45 && now % every < 0.12 ? [laneOf(Math.floor(now / every))] : []));
+    expect(leaps.length).toBeGreaterThan(10);
+    // On the verge at the furthest, and not at a shed's door.
+    for (const { to } of leaps) expect(Math.abs(to)).toBeLessThan(ROAD + COWS.leaps + COWS.near);
+    // Over a kart, and so the way that is shoved, only where the cow in front leaves no room.
+    expect(leaps.filter(({ side, went }) => went !== side).length / leaps.length).toBeLessThan(0.15);
+    expect(home).toBeGreaterThan(8);
+  }
+});
+
+test("a cow that has leapt is soon back in its place in the file, without a jerk", () => {
+  for (const past of [-1, 1]) {
+    const leapt = leapFrom(0, 5, [], past);
+    let was = leapAt(leapt, 5);
+    expect(was).toEqual({ aside: 0, up: 0 });
+    for (let t = 5 + DT; t < 5 + 4.5; t += DT) {
+      const now = leapAt(leapt, t);
+      expect(Math.abs(now.aside - was.aside)).toBeLessThan(0.25);
+      was = now;
+    }
+    expect(was).toEqual({ aside: 0, up: 0 });
+  }
+  // Not one from later on, which is from before the race was begun again.
+  expect(leapAt(leapFrom(0, 50, [], 1), 10)).toEqual({ aside: 0, up: 0 });
+});
+
+test("rivals keep clear of the cows where they have leapt or been crowded to, not where they would have been", () => {
+  const h = of("cows"), clock = 11, leapt = [], then = clock + COWS.air;
+  const lanes = (file) => takenBy({ ...h, leapt: file }, then, HALF).map(([a, b]) => (a + b) / 2).sort((a, b) => a - b);
+  const kart = cowAt(1, clock).lane - 0.5;
+  leapt[1] = leapFrom(1, clock, leapt, -0.5);
+  expect(lanes(leapt).some((lane) => Math.abs(lane - kart - COWS.leaps) < 1e-6)).toBe(true);
+  expect(lanes([]).some((lane) => Math.abs(lane - kart - COWS.leaps) < 0.5)).toBe(false);
+  // Kept far behind, it has the next one wait for it.
+  leapt[1] = { ...leapt[1], to: 6 };
+  const [mine, next] = [1, 0].map((i) => cowAt(i, then, leapt).lane);
+  expect(next - mine).toBeCloseTo(COWS.near, 6);
+  expect(lanes(leapt).some((lane) => Math.abs(lane - next) < 1e-6)).toBe(true);
+});
+
+test("a bale that has struck a kart springs up off it, out of its driver's view, and next falls in its turn", () => {
+  for (const side of [-1, 1]) {
+    let strikes = 0;
+    for (let struck = 4; struck < 12; struck += DT) {
+      const from = baleAt(side, struck).up;
+      if (from >= HOIST.clears) continue;
+      strikes++;
+      expect(baleAt(side, struck, struck).up).toBeCloseTo(from, 6);
+      // Over the kart and the line the camera sees it along (from 2 m up, 5.2 m back) in a fifth of a second.
+      expect(baleAt(side, struck + 0.2, struck).up).toBeGreaterThan(2.4);
+      let t = struck;
+      for (; springing(side, t, struck); t += DT) if (t > struck + HOIST.springs) expect(baleAt(side, t, struck).up).toBe(HOIST.top);
+      // It creaks before it falls again.
+      expect(baleAt(side, t + HOIST.creaks - 2 * DT, struck).up).toBe(HOIST.top);
+      expect(baleAt(side, t + 1.7, struck).up).toBe(0);
+    }
+    expect(strikes).toBeGreaterThan(60);
+  }
+  expect(springing(1, 3, 50)).toBe(false);
 });
 
 test("a hazard is ahead until a kart is past it, round a loop's end too", () => {

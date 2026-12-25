@@ -1,5 +1,8 @@
 // Being hit: the one way anything in a race spins a kart out, whatever it is. A system that finds something striking a
-// kart calls `hitKart`, in `act` before systems/items.ts, which carries it out in the same tick.
+// kart (systems/loose_items.ts, systems/hazards.ts) calls `hitKart`, in `act` before systems/items.ts, which carries it
+// out with `spinOut` in the same tick: a one-second spin that costs most of the speed (systems/kart.ts turns it), then
+// a moment in which nothing hits it again.
+import { RULES } from "../data/items";
 import { fromBehind } from "./item_rules";
 import { field } from "./items_field";
 
@@ -16,4 +19,16 @@ export function hitKart(index, from) {
   }
   field.hit.add(index);
   return HIT;
+}
+
+const fields = Object.fromEntries(["spun", "safe", "spinYaw", "hits"].map((n) => [n, pw.component("kart_items").property(n)]));
+const racer = pw.field("kart", "racer");
+
+/** Starts a hit kart's spin from the way it faces (`heading`, in radians), and the time in which nothing hits it. */
+export function spinOut(kart, heading) {
+  kart.set(fields.spun, RULES.spin);
+  kart.set(fields.safe, RULES.spin + RULES.safe);
+  kart.set(fields.spinYaw, heading);
+  kart.set(fields.hits, kart.get(fields.hits) + 1);
+  kart.play(pw.sound(`Hit: ${kart.get(racer)}`));
 }

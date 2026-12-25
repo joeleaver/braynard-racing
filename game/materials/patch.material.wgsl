@@ -16,6 +16,7 @@ param wet: f32 = 0.0 range(0, 1);             // glossy puddles in the low place
 param cracks: f32 = 0.0 range(0, 1);          // thin bright lines (ice)
 param bump: f32 = 0.3 range(0, 2);
 param rough: f32 = 0.9 range(0, 1);
+param glow: f32 = 0.0 range(0, 4);             // light of its own, as a share of its colour: so a patch that matters is seen at night
 // A patch laid over another surface (sand across a road): its edges ragged and broken up instead of
 // a hard line, over `feather` metres. Its texture runs along the patch (a swept strip's does): it
 // spans `across_from` to `across_to` across, and `length` metres along (0: its ends are not frayed).
@@ -132,6 +133,7 @@ fn surface(s: SurfaceIn) -> Surface {
     out.base_color = vec4<f32>(col, out.base_color.a);
     out.roughness = roughness;
     out.metallic = 0.0;
+    out.emission = col * params.glow;
 
     // The bump: the height's slope, tipping the normal on the faces that look up.
     let e = 0.05;

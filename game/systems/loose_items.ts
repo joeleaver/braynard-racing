@@ -1,12 +1,13 @@
 // The items let go of in a race: eggs and mud lie on the road until they are hit or their time is up, and rockets
-// run along it, faster and faster, bouncing off whatever stands up from it. A kart one touches is hit, unless what
-// it holds behind it takes the blow. Mud hits nobody: it is a real patch of mud (its Surface Layer), so the tyres
+// run along it, faster and faster, bouncing off whatever stands up from it. A kart one touches is hit
+// (systems/being_hit.ts), unless what it holds behind it takes the blow. Mud hits nobody: it is a real patch of mud (its Surface Layer), so the tyres
 // and the physics do the rest. A thing let go of with a wall close by lands on the kart that let it go, so it can't
 // hit that one until the two have been apart. All of them go when the race is over, or starts again.
 //
 // Runs in `act`, after the sacks and before systems/items.ts carries out what happened.
 import { MUD, ROCKET, EGG, RULES } from "../data/items";
-import { bounced, fromBehind, nearest, touches } from "./item_rules";
+import { bounced, nearest, touches } from "./item_rules";
+import { hitKart } from "./being_hit";
 import { RACE, field, isKart } from "./items_field";
 
 const L = pw.component("loose_item");
@@ -86,9 +87,8 @@ pw.registerSystem("loose items", { includeComponents: ["loose_item"] }, ({ objec
     if (owner >= 0 && !meets(field.karts[owner])) field.apart.add(owner);
     const by = nearest(at, field.karts, (k, i) => k.on && !k.safe && i !== owner && meets(k));
     if (by < 0) continue;
-    // The trailed item takes it, once: a second thing in the same tick gets through.
-    if (field.karts[by].trails && !field.blocked.has(by) && fromBehind(from, field.karts[by])) field.blocked.add(by);
-    else field.hit.add(by);
+    // Spent, whatever became of it: what the kart trails may have taken it.
+    hitKart(by, from);
     o.despawn();
   }
 });

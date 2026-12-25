@@ -14,6 +14,11 @@ export const COWS = {
   shove: 5, // m/s: how hard a kart that touches one is pushed aside
   keeps: 0.67, // the share of its speed it has left (no unit)
   again: 1, // s in which no cow shoves the same kart again
+  leaps: 2.7, // m from the middle of a kart that touches one to where it comes down, on its own side: clear of the view of whoever follows that kart
+  air: 0.6, // s it is in the air, touching nobody
+  rests: 0.4, // s it stands where it came down, before it goes after its place in the file
+  near: 2.5, // m from one cow's middle to the next one's at the least, when leaps have closed up the file
+  jump: 1.1, // m, how high: over the kart as that goes by beneath
 };
 
 /** The hay hoist: two round bales on ropes, one over each half of the road, let fall on their marks by turns. */
@@ -23,6 +28,7 @@ export const HOIST = {
   falls: 0.5, // s from the top to the road
   sits: 1, // s
   hauled: 1.2, // s back up to the top
+  springs: 0.45, // s in which one that has struck a kart springs back up to the top, off it and out of its driver's view
   top: 4.4, // m from the road to the bottom of a bale at rest
   beam: 6.6, // m from the road to where the ropes hang
   rope: 0.08, // m thick

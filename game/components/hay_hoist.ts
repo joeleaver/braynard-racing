@@ -8,4 +8,6 @@ pw.defineComponent("hay_hoist", {
   leftRope: part("The rope the left one hangs on, a metre long before it is stretched, its middle at its middle."),
   rightRope: part("The rope the right one hangs on."),
   working: pw.int(0, { doc: "1 while a race has it going." }),
+  leftStruck: pw.float(0, { unit: "s", doc: "When the left bale last struck a kart, by the hazards' clock; 0 for not in this race." }),
+  rightStruck: pw.float(0, { unit: "s", doc: "When the right one did." }),
 });

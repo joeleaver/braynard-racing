@@ -12,10 +12,11 @@ import { CARROT, EGG, MUD, ROCKET, RULES, drawn } from "../data/items";
 import { dev } from "./state";
 import { clearAhead, pressed, rivalAsks } from "./item_rules";
 import { field, isKart } from "./items_field";
+import { spinOut } from "./being_hit";
 
 const fieldsOf = (component, names) => Object.fromEntries(names.map((n) => [n, component.property(n)]));
-const k = fieldsOf(pw.component("kart"), ["finished", "racer", "boost", "topSpeed", "penalty", "driftDir"]);
-const i = fieldsOf(pw.component("kart_items"), ["item", "reel", "had", "wait", "held", "row", "spun", "spinYaw", "safe", "hits", "used", "ask", "back"]);
+const k = fieldsOf(pw.component("kart"), ["finished", "boost", "topSpeed", "penalty", "driftDir"]);
+const i = fieldsOf(pw.component("kart_items"), ["item", "reel", "had", "wait", "held", "row", "spun", "safe", "hits", "used", "ask", "back"]);
 const trail = pw.object("kart_items", "trail");
 const letGo = pw.object("kart_items", "letGo");
 const wanted = pw.field("rival", "wanted");
@@ -114,15 +115,9 @@ pw.registerSystem("items", { includeComponents: ["kart", "kart_items", "rigid_bo
     }
 
     // Hit, and nothing has hit it lately. Its spin starts from the way it faces, and it keeps what is in its slot.
-    let spun = Math.max(0, kart.get(i.spun) - dt);
-    let safe = Math.max(0, kart.get(i.safe) - dt);
-    if (field.hit.has(index)) {
-      spun = RULES.spin;
-      safe = RULES.spin + RULES.safe;
-      kart.set(i.spinYaw, headingOf(me.forward));
-      kart.set(i.hits, kart.get(i.hits) + 1);
-      kart.play(pw.sound(`Hit: ${kart.get(k.racer)}`));
-    }
+    kart.set(i.spun, Math.max(0, kart.get(i.spun) - dt));
+    kart.set(i.safe, Math.max(0, kart.get(i.safe) - dt));
+    if (field.hit.has(index)) spinOut(kart, headingOf(me.forward));
     let held = kart.get(i.held);
     // The dev menu's item, there at once.
     if (me.human > 0 && dev.items.has(me.human)) {
@@ -135,7 +130,7 @@ pw.registerSystem("items", { includeComponents: ["kart", "kart_items", "rigid_bo
       kart.play(pw.sound("Item blocked"));
     }
 
-    const ready = reel === 0 && spun === 0 && kart.get(k.penalty) === 0 ? item : 0;
+    const ready = reel === 0 && kart.get(i.spun) === 0 && kart.get(k.penalty) === 0 ? item : 0;
     if (me.human === 0) {
       const asks = ready === 0 ? { ask: false, back: false }
         : rivalAsks({ item: ready, had: kart.get(i.had), held, wait: kart.get(i.wait), others: about(me), place: me.place, fast: clearAhead({ wanted: kart.get(wanted), topSpeed: kart.get(k.topSpeed), pace: kart.get(pace), drifting: kart.get(k.driftDir) !== 0 }) });
@@ -153,7 +148,5 @@ pw.registerSystem("items", { includeComponents: ["kart", "kart_items", "rigid_bo
     kart.set(i.reel, reel);
     kart.set(i.held, p.held);
     kart.set(i.had, ready > 0 ? kart.get(i.had) + dt : 0);
-    kart.set(i.spun, spun);
-    kart.set(i.safe, safe);
   }
 });

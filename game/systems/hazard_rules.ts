@@ -11,18 +11,95 @@ import { COWS, HOIST, MUD_SHORT } from "../data/hazards";
 const mod = (v, by) => ((v % by) + by) % by;
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-/** Where cow `i` (from 0) is at `clock`: its lane, and whether it is out of its sheds. All walk right to left, round and round. */
-export function cowAt(i, clock) {
-  const round = COWS.count * COWS.apart;
-  const lane = round / 2 - mod(clock * COWS.speed + i * COWS.apart, round);
-  return { lane, out: Math.abs(lane) < COWS.shed };
+/**
+ * Where a cow that has leapt ({ at (the clock then), from, to }, metres right of its place in the file) is at `clock`:
+ * { aside, up }, in metres, if no cow is in its way. It comes down, stands a moment, and is back in its place by trotting
+ * after it, or, ahead of it, by waiting for it.
+ */
+export function leapAt(leapt, clock) {
+  const t = clock - (leapt?.at ?? 0);
+  if (!(leapt?.at > 0) || t < 0) return { aside: 0, up: 0 };
+  const { from, to } = leapt, u = Math.min(1, t / COWS.air);
+  // Up at once and most of the way over early, so it is off the kart before that is under it.
+  if (u < 1) return { aside: from + (to - from) * (1 - (1 - u) ** 2), up: COWS.jump * Math.sin(u ** 0.6 * Math.PI) };
+  const down = t - COWS.air, stood = Math.min(down, COWS.rests);
+  // Its place walks on to the left all the while.
+  if (to > 0) return { aside: Math.max(0, to + COWS.speed * (stood - (down - stood))), up: 0 };
+  return { aside: Math.min(0, to + COWS.speed * down), up: 0 };
+}
+
+/** Half of the round the file walks, in metres: a cow's place goes from this far right to this far left, and round again, unseen. */
+const ROUND = (COWS.count * COWS.apart) / 2;
+const placeOf = (i, clock) => ROUND - mod(clock * COWS.speed + i * COWS.apart, 2 * ROUND);
+
+/**
+ * Where every cow of the file is at `clock`, having last leapt as `leapts` says (by cow, from 0; none for one that
+ * hasn't): [{ lane, up (how high it is), out (whether it is out of its sheds), ahead (the cow in front, null for the
+ * first) }]. All walk right to left, round and round. None comes nearer the one in front than `COWS.near`: it waits
+ * for it, or is crowded back by it.
+ */
+export function fileAt(clock, leapts = []) {
+  const file = Array(COWS.count);
+  // The first is the one whose place is furthest left; each after it has the number before.
+  let i = 0, place = placeOf(0, clock), ahead = null;
+  for (let n = 1; n < COWS.count; n++) if (placeOf(n, clock) < place) place = placeOf((i = n), clock);
+  for (let n = 0; n < COWS.count; n++, place += COWS.apart) {
+    const { aside, up } = leapAt(leapts[i], clock);
+    let lane = place + aside;
+    if (ahead !== null) lane = Math.max(lane, file[ahead].lane + COWS.near);
+    file[i] = { lane, up, out: Math.abs(lane) < COWS.shed, ahead };
+    ahead = i;
+    i = i === 0 ? COWS.count - 1 : i - 1;
+  }
+  return file;
+}
+
+/** Where cow `i` (from 0) is at `clock`, as `fileAt` says. */
+export const cowAt = (i, clock, leapts = []) => fileAt(clock, leapts)[i];
+
+/** A cow that comes down this far from a kart's middle, in metres, is clear of it and of the view of whoever follows it. */
+const CLEARS = COWS.long + 0.6;
+
+/**
+ * The leap of cow `i`, which a kart has touched at `clock`, `past` metres right of its middle: { at, from, to, went (1
+ * right, -1 left: the kart is shoved the other way) }. It comes down `COWS.leaps` from the kart, on the side of it that
+ * the cow is on. Only where that is no good does it go over the kart instead: the cow in front is there, or its shed
+ * is, or a kart that won't go has kept it so long that it wouldn't be home before its place comes round again. By the
+ * sheds, well off the road, neither may do: then it makes for home.
+ */
+export function leapFrom(i, clock, leapts, past) {
+  const { lane } = cowAt(i, clock, leapts), kart = lane + past, place = placeOf(i, clock);
+  // Its place as it comes down.
+  const then = place - COWS.speed * COWS.air, room = COWS.shed - COWS.long;
+  const file = fileAt(clock + COWS.air, leapts), { ahead } = file[i];
+  const landing = (went) => {
+    let to = clamp(kart + went * COWS.leaps, -room, room);
+    if (went < 0 && ahead !== null) to = Math.max(to, file[ahead].lane + COWS.near);
+    // It trots at twice the file's speed, and is home once the one behind it can be.
+    const home = COWS.rests + (to + COWS.shed + COWS.near) / (2 * COWS.speed), round = (then + ROUND) / COWS.speed;
+    const good = went * (to - kart) >= CLEARS && (went < 0 || home < round);
+    return { good, leap: { at: clock, from: lane - place, to: to - then, went } };
+  };
+  const away = landing(past < 0 ? 1 : -1);
+  if (away.good) return away.leap;
+  const over = landing(past < 0 ? -1 : 1);
+  if (over.good) return over.leap;
+  return { at: clock, from: lane - place, to: Math.min(0, -COWS.shed - COWS.near - then), went: -1 };
 }
 
 /** How far into its turn the bale on `side` (-1 left, 1 right) is at `clock`, in seconds. */
 const turnOfBale = (side, clock) => mod(clock + (side > 0 ? 0 : HOIST.every / 2), HOIST.every);
 
-/** Where the bale on `side` is at `clock`: { up (metres from the road to its bottom), swing (metres to its side) }. */
-export function baleAt(side, clock) {
+/** Whether the bale on `side`, which struck a kart at `struck` (0 for not), is still in the turn it did that in. */
+export const springing = (side, clock, struck) => struck > 0 && clock >= struck && clock - struck < HOIST.every - turnOfBale(side, struck);
+
+/** Where the bale on `side` is at `clock`, having last struck a kart at `struck`: { up (metres from the road to its bottom), swing (metres to its side) }. */
+export function baleAt(side, clock, struck = 0) {
+  if (springing(side, clock, struck)) {
+    // Off the kart it springs back up, and hangs there until its next turn.
+    const from = baleAt(side, struck).up, left = Math.max(0, 1 - (clock - struck) / HOIST.springs);
+    return { up: HOIST.top - (HOIST.top - from) * left ** 2, swing: 0 };
+  }
   let t = turnOfBale(side, clock);
   if (t < HOIST.creaks) return { up: HOIST.top, swing: HOIST.swings * Math.sin((t / HOIST.creaks) * 4 * Math.PI) };
   t -= HOIST.creaks;
@@ -40,10 +117,13 @@ export function baleDoes(side, clock, dt) {
   return { creaks: passed(0), lands: passed(HOIST.creaks + HOIST.falls) };
 }
 
-/** What of the road hazard `h` takes up at `clock`, for anyone driving through: [[from, to]], in lanes. `half` is half the road's width. */
+/**
+ * What of the road hazard `h` takes up at `clock`, for anyone driving through: [[from, to]], in lanes. `half` is half the road's width.
+ * Cows are where they have leapt to (`h.leapt`, by cow, if any has); a bale that sprang up early is counted as if it hadn't.
+ */
 export function takenBy(h, clock, half) {
   if (h.kind === "cows") {
-    return [...Array(COWS.count).keys()].map((i) => cowAt(i, clock)).filter((c) => c.out).map((c) => [c.lane - COWS.long, c.lane + COWS.long]);
+    return fileAt(clock, h.leapt).filter((c) => c.out).map((c) => [c.lane - COWS.long, c.lane + COWS.long]);
   }
   if (h.kind === "hoist") {
     return [-1, 1].filter((side) => baleAt(side, clock).up < HOIST.clears).map((side) => [side * HOIST.aside - HOIST.half, side * HOIST.aside + HOIST.half]);
@@ -141,6 +221,15 @@ export function meets(box, kart) {
   const mine = [[ax, az], [-az, ax]], its = [flat(kart.right), flat(kart.forward)];
   const reach = (sides, half, axis) => sides.reduce((sum, s, i) => sum + Math.abs(s[0] * axis[0] + s[1] * axis[1]) * half[i], 0);
   return [...mine, ...its].every((axis) => Math.abs(dx * axis[0] + dz * axis[1]) < reach(mine, box.half, axis) + reach(its, [WIDE, LONG], axis));
+}
+
+/**
+ * What a cow or a falling bale (`box`) and a kart have to do with each other: nothing if they don't meet or the kart
+ * isn't in the race ("clear"), and with one that nothing may hit for now, only that it gets out of the way ("dodges").
+ */
+export function encounter(box, kart) {
+  if (!kart.on || !meets(box, kart)) return "clear";
+  return kart.safe ? "dodges" : "hits";
 }
 
 /**

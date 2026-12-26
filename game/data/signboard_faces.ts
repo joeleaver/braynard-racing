@@ -1,0 +1,82 @@
+// Every painted signboard: the sheet its picture is on, where, and the model it is painted for.
+// Written by tools/billboards/make.py from its boards.py and hand_signs.py: change those, never this.
+import type { Face, Blank } from "./signboards";
+
+/** The Ring's billboards. */
+export const BILLBOARDS = {
+  bpm_strut: { sheet: "ring", model: "wide", rect: [0.700195, 0.001953, 0.246094, 0.082031] },
+  kcorn_earl: { sheet: "ring", model: "wide", rect: [0.501953, 0.244141, 0.246094, 0.082031] },
+  hay_gus: { sheet: "ring", model: "wide", rect: [0.501953, 0.158203, 0.246094, 0.082031] },
+  milk_run: { sheet: "ring", model: "wide", rect: [0.251953, 0.330078, 0.246094, 0.082031] },
+  barnyard_loop: { sheet: "ring", model: "wide", rect: [0.200195, 0.001953, 0.246094, 0.082031] },
+  max: { sheet: "ring", model: "wide", rect: [0.001953, 0.330078, 0.246094, 0.082031] },
+  bathtub: { sheet: "ring", model: "wide", rect: [0.450195, 0.001953, 0.246094, 0.082031] },
+  scraps: { sheet: "ring", model: "bitten", rect: [0.751953, 0.330078, 0.246094, 0.082031] },
+  cows: { sheet: "ring", model: "wide", rect: [0.001953, 0.158203, 0.246094, 0.082031] },
+  tea_goose: { sheet: "ring", model: "tall", rect: [0.101074, 0.001953, 0.095215, 0.152344] },
+  bpm_tail: { sheet: "ring", model: "tall", rect: [0.001953, 0.001953, 0.095215, 0.152344] },
+  kcorn_speeds: { sheet: "ring", model: "wide", rect: [0.751953, 0.244141, 0.246094, 0.082031] },
+  hay_when: { sheet: "ring", model: "wide", rect: [0.751953, 0.158203, 0.246094, 0.082031] },
+  duvet: { sheet: "ring", model: "wide", rect: [0.251953, 0.158203, 0.246094, 0.082031] },
+  hettie: { sheet: "ring", model: "wide", rect: [0.001953, 0.244141, 0.246094, 0.082031] },
+  sailing: { sheet: "ring", model: "wide", rect: [0.501953, 0.330078, 0.246094, 0.082031] },
+  hornets: { sheet: "ring", model: "wide", rect: [0.251953, 0.244141, 0.246094, 0.082031] },
+  turnip_3: { sheet: "ring", model: "wide", rect: [0.251953, 0.416016, 0.246094, 0.082031] },
+  turnip_2: { sheet: "ring", model: "wide", rect: [0.001953, 0.416016, 0.246094, 0.082031] },
+  turnip_missed: { sheet: "ring", model: "wide", rect: [0.501953, 0.416016, 0.246094, 0.082031] },
+  your_ad: { sheet: "ring", model: "wide", rect: [0.751953, 0.416016, 0.246094, 0.082031] },
+} satisfies Record<string, Face>;
+
+/** The hand-painted country signs. */
+export const HAND_SIGNS = {
+  farm_stand: { sheet: "hand", model: "planks", rect: [0.174316, 0.269531, 0.1875, 0.10498] },
+  sweet_cron: { sheet: "hand", model: "door", rect: [0.444336, 0.389648, 0.237305, 0.100098] },
+  cron_arrow: { sheet: "hand", model: "arrow", rect: [0.765137, 0.766113, 0.174805, 0.049805] },
+  eggs: { sheet: "hand", model: "pallet", rect: [0.003906, 0.003906, 0.149902, 0.137695] },
+  honey: { sheet: "hand", model: "planks", rect: [0.564941, 0.269531, 0.1875, 0.10498] },
+  punkins: { sheet: "hand", model: "ply", rect: [0.344727, 0.149414, 0.162598, 0.112305] },
+  free_manure: { sheet: "hand", model: "planks", rect: [0.369629, 0.269531, 0.1875, 0.10498] },
+  missed_cron: { sheet: "hand", model: "ply", rect: [0.174316, 0.149414, 0.162598, 0.112305] },
+  no_trespassing: { sheet: "hand", model: "long", rect: [0.299316, 0.766113, 0.225098, 0.069824] },
+  feud_cows: { sheet: "hand", model: "ply", rect: [0.332031, 0.003906, 0.162598, 0.112305] },
+  feud_chickens: { sheet: "hand", model: "ply", rect: [0.161621, 0.003906, 0.162598, 0.112305] },
+  feud_truce: { sheet: "hand", model: "door", rect: [0.199219, 0.389648, 0.237305, 0.100098] },
+  vote_max: { sheet: "hand", model: "ply", rect: [0.003906, 0.269531, 0.162598, 0.112305] },
+  vote_major: { sheet: "hand", model: "ply", rect: [0.685547, 0.149414, 0.162598, 0.112305] },
+  vote_scraps: { sheet: "hand", model: "planks", rect: [0.003906, 0.389648, 0.1875, 0.10498] },
+  vote_eaten: { sheet: "hand", model: "ply", rect: [0.515137, 0.149414, 0.162598, 0.112305] },
+  vote_nobody: { sheet: "hand", model: "long", rect: [0.532227, 0.766113, 0.225098, 0.069824] },
+  gate_open: { sheet: "hand", model: "ply", rect: [0.502441, 0.003906, 0.162598, 0.112305] },
+  gate_shut: { sheet: "hand", model: "ply", rect: [0.672852, 0.003906, 0.162598, 0.112305] },
+  hump_lower: { sheet: "hand", model: "planks", rect: [0.760254, 0.269531, 0.1875, 0.10498] },
+  hump_leave: { sheet: "hand", model: "ply", rect: [0.003906, 0.149414, 0.162598, 0.112305] },
+  shave_fleece_1: { sheet: "hand", model: "shave", rect: [0.515137, 0.502441, 0.162598, 0.080078] },
+  shave_fleece_2: { sheet: "hand", model: "shave", rect: [0.685547, 0.502441, 0.162598, 0.080078] },
+  shave_fleece_3: { sheet: "hand", model: "shave", rect: [0.003906, 0.590332, 0.162598, 0.080078] },
+  shave_fleece_4: { sheet: "hand", model: "shave", rect: [0.174316, 0.590332, 0.162598, 0.080078] },
+  shave_cow_1: { sheet: "hand", model: "shave", rect: [0.689453, 0.389648, 0.162598, 0.080078] },
+  shave_cow_2: { sheet: "hand", model: "shave", rect: [0.003906, 0.502441, 0.162598, 0.080078] },
+  shave_cow_3: { sheet: "hand", model: "shave", rect: [0.174316, 0.502441, 0.162598, 0.080078] },
+  shave_cow_4: { sheet: "hand", model: "shave", rect: [0.344727, 0.502441, 0.162598, 0.080078] },
+  shave_grass_1: { sheet: "hand", model: "shave", rect: [0.174316, 0.678223, 0.162598, 0.080078] },
+  shave_grass_2: { sheet: "hand", model: "shave", rect: [0.344727, 0.678223, 0.162598, 0.080078] },
+  shave_grass_3: { sheet: "hand", model: "shave", rect: [0.515137, 0.678223, 0.162598, 0.080078] },
+  shave_grass_4: { sheet: "hand", model: "shave", rect: [0.685547, 0.678223, 0.162598, 0.080078] },
+  shave_goat_1: { sheet: "hand", model: "shave", rect: [0.344727, 0.590332, 0.162598, 0.080078] },
+  shave_goat_2: { sheet: "hand", model: "shave", rect: [0.515137, 0.590332, 0.162598, 0.080078] },
+  shave_goat_3: { sheet: "hand", model: "shave", rect: [0.685547, 0.590332, 0.162598, 0.080078] },
+  shave_goat_4: { sheet: "hand", model: "shave", rect: [0.003906, 0.678223, 0.162598, 0.080078] },
+  shave_name: { sheet: "hand", model: "shave_last", rect: [0.003906, 0.766113, 0.287598, 0.080078] },
+} satisfies Record<string, Face>;
+
+/** Each country board's size, in metres. */
+export const BLANK_SIZES: Record<Blank, [number, number]> = {
+  planks: [1.5, 0.84],
+  long: [1.8, 0.56],
+  door: [1.9, 0.8],
+  pallet: [1.2, 1.1],
+  ply: [1.3, 0.9],
+  arrow: [1.4, 0.4],
+  shave: [1.3, 0.64],
+  shave_last: [2.3, 0.64],
+};

@@ -7,8 +7,12 @@
 
 import type { Vec3 } from "../data/shapes";
 
-/** A kart on the move: its middle, and the way it goes along the ground (one long, y 0). */
-export type Mover = { at: Vec3; way: Vec3 };
+/**
+ * A kart on the move: its middle, the way it goes along the ground (one long, y 0), and how much it turns, in radians
+ * a metre: 0 is straight on, above 0 turns as a turn about +y does. It is its path that counts, not which way it faces:
+ * a kart that was hit spins and slides straight on.
+ */
+export type Mover = { at: Vec3; way: Vec3; bend: number };
 /** What a plant was last told: when, by a kart where, and the way it lies; and how far over that puts it, 0 to 1. */
 export type Hit = { time: number; from: Vec3; way: Vec3; push: number };
 /** One of a field's plants, as `object.scatter.near` gives it. */
@@ -24,22 +28,48 @@ const SAME_WAY = 0.9;
 /** The slowest a kart pushes plants over, in m/s: one standing in a field lets them up round it. */
 export const MOVING = 0.5;
 
+/** The tightest a kart's line bends: a circle of 2 m. One that spins on the spot goes nowhere much. */
+const MOST_BEND = 0.5;
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** A kart as plants meet it, from its place and velocity, or null while it stands or only drops. */
-export function moverOf(at: readonly number[], velocity: readonly number[]): Mover | null {
+/** How much of a tick's own bend counts, the rest being what it was: a bump jolts a kart's way for a tick or two. */
+const NEW_BEND = 0.6;
+
+/** A kart as plants meet it, from its place, its velocity and what it `was` a tick of `dt` seconds ago, or null while it stands or only drops. */
+export function moverOf(at: readonly number[], velocity: readonly number[], was: Mover | undefined, dt: number): Mover | null {
   const speed = Math.hypot(velocity[0], velocity[2]);
-  return speed > MOVING ? { at: [at[0], at[1], at[2]], way: [velocity[0] / speed, 0, velocity[2] / speed] } : null;
+  if (speed <= MOVING) return null;
+  const way: Vec3 = [velocity[0] / speed, 0, velocity[2] / speed];
+  let bend = 0;
+  if (was !== undefined && dt > 0) {
+    const turned = Math.atan2(was.way[2] * way[0] - was.way[0] * way[2], was.way[0] * way[0] + was.way[2] * way[2]);
+    bend = was.bend + (clamp(turned / (speed * dt), -MOST_BEND, MOST_BEND) - was.bend) * NEW_BEND;
+  }
+  return { at: [at[0], at[1], at[2]], way, bend };
+}
+
+/** The same kart a tick ago: the nearest one, if within a metre. No kart gets that far in a tick, nor that near another. */
+export function sameKart(at: readonly number[], were: readonly Mover[]): Mover | undefined {
+  let nearest: Mover | undefined, least = 1;
+  for (const was of were) {
+    const away = Math.hypot(was.at[0] - at[0], was.at[2] - at[2]);
+    if (away < least) [nearest, least] = [was, away];
+  }
+  return nearest;
 }
 
 /** How far a plant at `place` is ahead of a kart, in metres along the kart's way: below 0 is behind its middle. */
 const ahead = (place: readonly number[], at: Vec3, way: Vec3) => (place[0] - at[0]) * way[0] + (place[2] - at[2]) * way[2];
 
-/** How far over a plant at `place` goes, 0 to 1: not yet at `reach` ahead of the kart, all the way from half of that. */
-export function pushed(place: readonly number[], at: Vec3, way: Vec3, reach: number): number {
-  const t = clamp((Math.max(ahead(place, at, way), 0) / reach - 0.5) / 0.5, 0, 1);
+/** How far over a plant `on` metres ahead of a kart goes, 0 to 1: not yet at `reach`, all the way from half of that. */
+export function pushedBy(on: number, reach: number): number {
+  const t = clamp((Math.max(on, 0) / reach - 0.5) / 0.5, 0, 1);
   return 1 - t * t * (3 - 2 * t);
 }
+
+/** The same for a plant at `place`. */
+export const pushed = (place: readonly number[], at: Vec3, way: Vec3, reach: number) => pushedBy(ahead(place, at, way), reach);
 
 /** Whether a plant's foot is in the lane a kart leaves, `width` metres across. */
 export const inLane = (place: readonly number[], kart: Mover, width: number) =>

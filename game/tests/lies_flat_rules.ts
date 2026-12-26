@@ -1,6 +1,6 @@
 // The rules of plants that lie down under a kart (systems/lies_flat_rules.ts), without a game: who goes down, and
 // that nothing a kart does lifts a plant that is down. `lie` is what materials/plant.material.wgsl draws from it.
-import { UPRIGHT, driveOver, forget, moverOf, pushed } from "../systems/lies_flat_rules";
+import { UPRIGHT, driveOver, forget, moverOf, pushed, sameKart } from "../systems/lies_flat_rules";
 
 const REACH = 1.5, WIDTH = 1.3, DT = 1 / 60;
 const NORTH = [0, 0, -1], SOUTH = [0, 0, 1], EAST = [1, 0, 0];
@@ -51,9 +51,31 @@ test("plants in a kart's lane go down, and one just outside it doesn't", () => {
 });
 
 test("a kart standing still, or only dropping, puts nothing down, and one on the move goes one long along the ground", () => {
-  expect(moverOf([1, 2, 3], [0, 0, 0])).toBe(null);
-  expect(moverOf([1, 2, 3], [0.3, -4, 0.3])).toBe(null);
-  expect(moverOf([1, 2, 3], [0, 5, -8])).toEqual({ at: [1, 2, 3], way: [0, 0, -1] });
+  expect(moverOf([1, 2, 3], [0, 0, 0], undefined, 1 / 60)).toBe(null);
+  expect(moverOf([1, 2, 3], [0.3, -4, 0.3], undefined, 1 / 60)).toBe(null);
+  expect(moverOf([1, 2, 3], [0, 5, -8], undefined, 1 / 60)).toEqual({ at: [1, 2, 3], way: [0, 0, -1], bend: 0 });
+});
+
+test("a kart is known again by where it was a tick ago, and one put somewhere else is a new one", () => {
+  const were = [[0, 0, 0], [1.4, 0, 0]].map((at) => moverOf(at, [0, 0, -9], undefined, 1 / 60)!);
+  expect(sameKart([0.1, 0, -0.5], were)).toBe(were[0]);
+  expect(sameKart([1.3, 0, -0.5], were)).toBe(were[1]);
+  expect(sameKart([30, 0, 0], were)).toBe(undefined);
+});
+
+test("a kart's bend is its path's, both ways round, and no tighter than a circle of 2 m", () => {
+  // `metres` along a circle at 6 m/s, tick by tick.
+  const round = (bend, metres) => {
+    let is: any;
+    for (let d = 0; d < metres; d += 0.1) is = moverOf([0, 0, 0], [-6 * Math.sin(bend * d), 0, -6 * Math.cos(bend * d)], is, 1 / 60);
+    return is.bend;
+  };
+  expect(round(0, 3)).toBeCloseTo(0, 5);
+  expect(round(0.4, 3)).toBeCloseTo(0.4, 3);
+  expect(round(-0.25, 3)).toBeCloseTo(-0.25, 3);
+  expect(round(3, 3)).toBeCloseTo(0.5, 3);
+  // Within a metre and a half of turning in it is most of the way there.
+  expect(round(0.4, 1.5)).toBeGreaterThan(0.38);
 });
 
 test("a plant goes over as the kart comes, not before it is in reach", () => {

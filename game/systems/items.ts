@@ -16,10 +16,11 @@ import { awayFrom, honkOf } from "./chase_rules";
 import { spinOut } from "./being_hit";
 import { put } from "./put";
 import { field, isKart } from "./items_field";
+import type { Chaser, FieldKart } from "../data/shapes";
 
-const fieldsOf = (component, names) => Object.fromEntries(names.map((n) => [n, component.property(n)]));
+const fieldsOf = (component: PwComponent, names: string[]): Record<string, PwField> => Object.fromEntries(names.map((n) => [n, component.property(n)]));
 const k = fieldsOf(pw.component("kart"), ["finished", "boost", "topSpeed", "penalty", "driftDir"]);
-const i = fieldsOf(pw.component("kart_items"), ["item", "left", "reel", "had", "wait", "held", "trailKind", "trailCount", "row", "spun", "safe", "honk", "splat", "chaser", "chaserIn", "chaserYaw", "hits", "used", "ask", "back"]);
+const i = fieldsOf(pw.component("kart_items"), ["item", "left", "reel", "had", "wait", "held", "trailKind", "trailCount", "row", "spun", "safe", "honk", "splat", "after", "chaser", "chaserIn", "chaserYaw", "hits", "used", "ask", "back"]);
 const trail = pw.object("kart_items", "trail");
 const letGo = pw.object("kart_items", "letGo");
 const wanted = pw.field("rival", "wanted");
@@ -37,25 +38,25 @@ const OVER = 0.4;
 const PATIENCE = [0.5, 3];
 const patience = () => PATIENCE[0] + Math.random() * (PATIENCE[1] - PATIENCE[0]);
 
-const BLUEPRINTS = {
+const BLUEPRINTS: Record<number, string> = {
   [EGG]: "Item: egg", [ROCKET]: "Item: corn-cob rocket", [MUD]: "Item: mud slick", [BALE]: "Item: hay bale", [ICE]: "Item: ice slick",
   [HONK]: "Item: honk", [TOMATO]: "Item: rotten tomato", [PIE]: "Item: mud pie", [NEST]: "Item: hornet nest",
 };
 /** What trails behind a kart: one of an item, two and three. */
-const TRAILED = {
+const TRAILED: Record<number, string[]> = {
   [EGG]: ["Held egg", "Held 2 eggs", "Held 3 eggs"], [CARROT]: ["Held carrot", "Held 2 carrots", "Held 3 carrots"],
   [TOMATO]: ["Held tomato", "Held 2 tomatoes", "Held 3 tomatoes"], [BALE]: ["Held hay bale"],
 };
 /** What is thrown ahead, or behind with the stick held back; the rest are put down behind. */
 const THROWN = [ROCKET, TOMATO, PIE, NEST];
-const headingOf = (nose) => Math.atan2(-nose[0], -nose[2]);
+const headingOf = (nose: readonly number[]) => Math.atan2(-nose[0], -nose[2]);
 
 /** How far kart `me` is behind the leader of its race, in metres. */
-export const behindLeader = (karts, me) => Math.max(0, ...karts.filter((o) => o.course === me.course).map((o) => o.along - me.along));
+export const behindLeader = (karts: readonly FieldKart[], me: FieldKart) => Math.max(0, ...karts.filter((o) => o.course === me.course).map((o) => o.along - me.along));
 
 /** The karts about `me`, as a rival sees them: [metres ahead, metres to the right]. */
-function about(me) {
-  const out = [];
+function about(me: FieldKart): number[][] {
+  const out: number[][] = [];
   for (const o of field.karts) {
     if (o === me || !o.on || o.course !== me.course) continue;
     const d = [0, 1, 2].map((c) => o.at[c] - me.at[c]);
@@ -65,7 +66,7 @@ function about(me) {
 }
 
 /** Lets go of one `item`: a carrot is eaten, the rest are put in the world. */
-function use(kart, me, item, back, physics) {
+function use(kart: PwObject, me: FieldKart, item: number, back: boolean, physics: PwPhysics) {
   kart.play(pw.sound(item === HONK && me.racer === GOOSE ? "Item: honk, The Major" : `Item: ${itemAt(item).id}`));
   if (item === CARROT) {
     kart.set(k.boost, Math.max(kart.get(k.boost), RULES.carrot));
@@ -96,7 +97,7 @@ function use(kart, me, item, back, physics) {
 }
 
 /** What trails behind the kart: `count` of `item`, put there or taken away; 0 for nothing. */
-function hold(kart, item, count = 1) {
+function hold(kart: PwObject, item: number, count = 1) {
   const now = kart.get(trail);
   const there = now !== null && now.exists;
   if (item > 0 ? there && kart.get(i.trailKind) === item && kart.get(i.trailCount) === count : !there) return;
@@ -107,13 +108,13 @@ function hold(kart, item, count = 1) {
 }
 
 /** A clock on the kart's card, `dt` nearer to nothing left. */
-function runDown(kart, clock, dt) {
+function runDown(kart: PwObject, clock: PwField, dt: number) {
   const left = kart.get(clock);
   if (left > 0) kart.set(clock, Math.max(0, left - dt));
 }
 
 /** The push the Honks of the karts about give this one, as they start: how much it adds to its velocity. */
-function pushed(me) {
+function pushed(me: FieldKart): number[] {
   const push = [0, 0, 0];
   for (const o of field.karts) {
     if (o === me || !o.honked || !o.on || o.course !== me.course) continue;
@@ -126,7 +127,7 @@ function pushed(me) {
 }
 
 /** What is after the kart, for its driver's eyes and ears: shown once it is nearly here, with a beep twice a second. */
-function warn(kart, me, chaser) {
+function warn(kart: PwObject, me: FieldKart, chaser: Chaser | undefined) {
   const near = chaser !== undefined && chaser.in < RULES.warned;
   const was = kart.get(i.chaser) > 0 ? kart.get(i.chaserIn) : Infinity;
   const now = near ? chaser.in : 0;
@@ -143,7 +144,7 @@ pw.registerSystem("items", { includeComponents: ["kart", "kart_items", "rigid_bo
     const me = field.karts[++index];
     if (!me.on) {
       // Out of the race, or done with it: nothing in the slot.
-      for (const name of ["item", "left", "reel", "had", "held", "row", "safe", "honk", "splat", "chaser", "chaserIn", "chaserYaw", "ask", "back"]) if (kart.get(i[name]) !== 0) kart.set(i[name], 0);
+      for (const name of ["item", "left", "reel", "had", "held", "row", "safe", "honk", "splat", "after", "chaser", "chaserIn", "chaserYaw", "ask", "back"]) if (kart.get(i[name]) !== 0) kart.set(i[name], 0);
       if (kart.get(letGo) !== null) kart.set(letGo, null);
       // One that crosses the finish in a spin finishes that too, and drives on the way it was going.
       const left = me.course > 0 && kart.get(k.finished) > 0 ? Math.max(0, kart.get(i.spun) - dt) : 0;
@@ -184,6 +185,7 @@ pw.registerSystem("items", { includeComponents: ["kart", "kart_items", "rigid_bo
       kart.set(i.splat, RULES.splat);
     } else runDown(kart, i.splat, dt);
     const chaser = field.chasers.get(index);
+    put(kart, i.after, chaser?.kind ?? 0);
     warn(kart, me, chaser);
     let held = kart.get(i.held);
     // The dev menu's item, there at once.

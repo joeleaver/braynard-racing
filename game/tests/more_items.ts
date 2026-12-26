@@ -183,7 +183,7 @@ test("nothing of a carton, a bale or a Honk is left when a race is begun again, 
     game.run(2);
     tap(game);
     say(game, what);
-    expect(["item", "left", "trailKind", "trailCount", "honk", "splat", "chaser"].map((f) => has(game, f))).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(["item", "left", "trailKind", "trailCount", "honk", "splat", "after", "chaser"].map((f) => has(game, f))).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
     expect(race(game, "loose")).toBe(0);
     if (what === "leave") { goTo(game, "The Milk Run start"); }
   }

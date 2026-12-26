@@ -9,9 +9,10 @@
 import { dev, seats } from "./state";
 import { ITEMS } from "../data/items";
 import { headingOf } from "./axes";
-export { headingOf };
 import { put } from "./put";
+import type { Spot } from "../data/shapes";
 import { spotOf, addMoney, unlockAll, startOver } from "../data/save";
+export { headingOf };
 
 const P = pw.component("place");
 const placeName = P.text("name");
@@ -37,7 +38,7 @@ const f = Object.fromEntries(["devOpen", "devPage", "devHeld", "devOk", "fly", "
 const devList = S.text("devList");
 
 /** A string's length in UTF-8 bytes, as a text field counts it. */
-const bytes = (s) => [...s].reduce((n, ch) => { const c = ch.codePointAt(0); return n + (c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4); }, 0);
+const bytes = (s: string) => [...s].reduce((n, ch) => { const c = ch.codePointAt(0); return n + (c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4); }, 0);
 
 /**
  * The project's blueprints by name, as many as fit in a seat's text (256 bytes), for the Spawn page;
@@ -130,12 +131,12 @@ pw.registerSystem("dev seats", { includeComponents: ["seat", "controls"], events
 });
 
 /** Seats that asked for their spot to be saved this tick (systems/save.ts saves it after physics). */
-export const saveNow = new Set();
+export const saveNow = new Set<number>();
 /** Seats that opened the pause menu this tick: their spot is saved if it's a safe one (systems/save.ts). */
-export const pauseSave = new Set();
+export const pauseSave = new Set<number>();
 
 /** Where a new player starts: the first Place of kind 2, else the first Place, else nowhere. */
-export function startOf() {
+export function startOf(): Spot | null {
   const p = dev.places.find((q) => q.kind === 2) ?? dev.places[0];
   return p === undefined ? null : { x: p.at[0], y: p.at[1], z: p.at[2], heading: p.heading };
 }

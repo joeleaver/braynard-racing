@@ -2,6 +2,7 @@
 // (systems/course_dressing.ts), and the rules read off a course's data (data/courses.ts).
 import { LANE, buildGraph } from "../systems/road_graph";
 import { courseLine, trackLine, turnOf } from "../systems/course_line";
+import { axesOf, headingOf } from "../systems/axes";
 import { dressingOf, groundUnder, roadsOff, roomFor } from "../systems/course_dressing";
 import { COURSES, courseAt, courseNumber, earned, gridPlace, lapsOf, medalFor, outOfTime, problemWith } from "../data/courses";
 
@@ -253,4 +254,94 @@ test("a race ends two minutes after the first racer is home, or after ten whoeve
   expect(outOfTime(200.1, 80, card)).toBe(true);
   // Home late in it: the ten minutes still hold.
   expect(outOfTime(600.1, 590, card)).toBe(true);
+});
+
+/** Numbers from 0 to 1 that look drawn at random and are the same every time. */
+function numbers(seed) {
+  let n = seed;
+  return () => (n = (n * 1103515245 + 12345) % 2147483648) / 2147483648;
+}
+/** A road from a to b that wanders `off` metres about and goes over humps. */
+function winding(a, b, next, off = 6) {
+  const r = road(a, b), last = r.points.length - 1;
+  return { ...r, points: r.points.map((p, i) => (i === 0 || i === last ? p : [p[0] + off * (next() - 0.5), 6 * Math.sin(i / 5), p[2] + off * (next() - 0.5)])) };
+}
+/** The lines to compare on, each { line, gaps (how many there are between its samples) }. */
+const KINDS = { "an open course": () => course(false), "a closed course": () => course(true), "a track's own curve": track };
+function course(closed) {
+  const next = numbers(7);
+  const box = [winding([0, 0, 0], [90, 0, 0], next), winding([90, 0, 0], [90, 0, 70], next), winding([90, 0, 70], [0, 0, 70], next), winding([0, 0, 70], [0, 0, 0], next)];
+  const line = courseLine(buildGraph(box), box.map(() => ({ half: 4, side: 1.5 })), [[40, 0, 0], [90, 0, 40], [50, 0, 70], [0, 0, 30]], closed);
+  return { line, gaps: Math.round(line.length) };
+}
+function track() {
+  const ring = { length: 2 * Math.PI * 40, at: (t) => [40 * Math.cos(t * 2 * Math.PI), 3 * Math.sin(t * 4 * Math.PI), 40 * Math.sin(t * 2 * Math.PI)] };
+  return { line: trackLine(ring, 4), gaps: Math.ceil(ring.length) };
+}
+/** A line's samples: how far apart they are, and each one's place and heading. */
+function samplesOf({ line, gaps }) {
+  const each = line.length / gaps, count = line.closed ? gaps : gaps + 1;
+  return { each, points: [...Array(count).keys()].map((i) => line.at(i * each)), headings: [...Array(count).keys()].map((i) => line.headingAt(i * each)) };
+}
+
+// The two that every kart asks each tick pass over samples and use sums made beforehand. These are the plain ways,
+// which look at every sample: what they answer is what a race was measured by, so the quick ways must say the same.
+for (const [kind, make] of Object.entries(KINDS)) {
+  test(`the nearest place on ${kind} is the one found by looking at every sample`, () => {
+    const next = numbers(11), made = make(), { line } = made, { each, points, headings } = samplesOf(made), n = points.length;
+    const wrap = (i) => (line.closed ? ((i % n) + n) % n : Math.min(n - 1, Math.max(0, i)));
+    const plain = (p, from, within) => {
+      let best = 0, bestD = Infinity;
+      const first = from === null ? 0 : Math.floor((from - within) / each), last = from === null ? n - 1 : Math.ceil((from + within) / each);
+      for (let i = first; i <= last; i++) {
+        const q = points[wrap(i)];
+        const d = (q[0] - p[0]) ** 2 + (q[2] - p[2]) ** 2 + (Math.max(0, Math.abs(q[1] - p[1]) - 3) * 4) ** 2;
+        if (d < bestD) [bestD, best] = [d, wrap(i)];
+      }
+      const q = points[best], [hx, hz] = headings[best], dx = p[0] - q[0], dz = p[2] - q[2];
+      const along = Math.min(each, Math.max(-each, dx * hx + dz * hz)), d = best * each + along;
+      return { d: line.closed ? ((d % line.length) + line.length) % line.length : Math.min(line.length, Math.max(0, d)), offset: dz * hx - dx * hz, off: Math.hypot(dx - along * hx, dz - along * hz) };
+    };
+    for (let i = 0; i < 250; i++) {
+      // Near the line and far off it, above it and below, by both ends, from where it was and from nowhere.
+      const d = (next() * 1.1 - 0.05) * line.length, [x, y, z] = line.at(d), far = next() < 0.2 ? 150 : 12;
+      const p = [x + (next() - 0.5) * far, y + (next() - 0.5) * (next() < 0.3 ? 30 : 3), z + (next() - 0.5) * far];
+      const from = next() < 0.1 ? null : d + (next() - 0.5) * (next() < 0.2 ? 90 : 6);
+      const got = line.closest(p, from), want = plain(p, from, 40);
+      for (const part of ["d", "offset", "off"]) close(got[part], want[part], 1e-6);
+    }
+  });
+}
+
+test("how a road bends ahead is the turn from each two metres to the next", () => {
+  const next = numbers(13);
+  for (const make of Object.values(KINDS)) {
+    const { line } = make();
+    for (let i = 0; i < 150; i++) {
+      const d = (next() * 1.1 - 0.05) * line.length, metres = 10 + next() * 60, got = line.bends(d, metres);
+      expect(got.length).toBe(Math.floor(metres / 2));
+      got.forEach((turn, k) => close(turn, turnOf(line.headingAt(d + 2 * k), line.headingAt(d + 2 * k + 2)), 1e-9));
+    }
+  }
+});
+
+test("the ways a thing faces are what turning each way by hand gives, and a rotation that is none says so", () => {
+  const next = numbers(17);
+  // Turned by the rotation's nine cosines and sines, written out the long way.
+  const turned = ([a, b, c], [x, y, z, w]) => {
+    const n = x * x + y * y + z * z + w * w;
+    return [
+      ((w * w + x * x - y * y - z * z) * a + 2 * (x * y - w * z) * b + 2 * (x * z + w * y) * c) / n,
+      (2 * (x * y + w * z) * a + (w * w - x * x + y * y - z * z) * b + 2 * (y * z - w * x) * c) / n,
+      (2 * (x * z - w * y) * a + 2 * (y * z + w * x) * b + (w * w - x * x - y * y + z * z) * c) / n,
+    ];
+  };
+  for (let i = 0; i < 200; i++) {
+    const q = [next() - 0.5, next() - 0.5, next() - 0.5, next() - 0.5], got = axesOf(q);
+    const want = { forward: turned([0, 0, -1], q), right: turned([1, 0, 0], q), up: turned([0, 1, 0], q) };
+    for (const way of ["forward", "right", "up"]) got[way].forEach((v, k) => close(v, want[way][k], 1e-12));
+    close(headingOf(q), Math.atan2(-want.forward[0], -want.forward[2]), 1e-12);
+  }
+  const said = (ask, q) => { try { ask(q); return ""; } catch (e) { return e.message; } };
+  for (const q of [[0, 0, 0, 0], [NaN, 0, 0, 1], [0, 0, Infinity, 1], [0, 0, 1]]) for (const ask of [axesOf, headingOf]) expect(said(ask, q).startsWith("A rotation is four numbers")).toBe(true);
 });

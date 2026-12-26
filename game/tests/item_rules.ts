@@ -4,6 +4,7 @@ import { BUNCH, CARROT, CARTON, CRATE, EGG, BALE, HONK, ICE, ITEMS, MUD, NEST, P
 import { bounced, clearAhead, fromBehind, laneForSack, nearest, pressed, rivalAsks, sharedOut, spinFrom, touches } from "../systems/item_rules";
 import { rowsOf, sacksOf } from "../systems/course_sacks";
 import { trackLine } from "../systems/course_line";
+import { ENOUGH, LET_GO, overHeld } from "./holding";
 
 const DT = 1 / 60;
 const close = (got, want, within) => expect(Math.abs(got - want)).toBeLessThanOrEqual(within);
@@ -272,4 +273,38 @@ test("a rival goes for the nearest sack of the next row it can reach", () => {
   expect(laneForSack([{ d: 100, lane: 5 }], 95, -1, Infinity)).toBe(null);
   // Round a loop's end.
   expect(laneForSack([{ d: 10, lane: 1 }], 980, 0, 1000)).toBe(1);
+});
+
+/** A rival that trails a bale by the rule `asks` until it lets go, or for a minute, with something after it between the times `from` and `to`: { had (when it let go), over (how long it kept it for no reason) }. */
+function trailing(asks, from = Infinity, to = Infinity) {
+  const it = { item: BALE, held: 1, wait: 1, others: [], place: 1, fast: false };
+  const look = overHeld();
+  let had = 0, over = 0;
+  while (had < 60) {
+    const chased = had >= from && had < to ? { kind: NEST, in: 2 } : null;
+    over = Math.max(over, look({ item: BALE, had, chaser: chased === null ? 0 : NEST, dt: DT }));
+    if (had > 1 && !asks({ ...it, had, chased }).ask) break;
+    had += DT;
+  }
+  return { had, over };
+}
+
+test("a rival lets its bale go after 24 seconds, or once what is after it has gone", () => {
+  close(trailing(rivalAsks).had, ENOUGH, 0.1);
+  // Something comes just before it would have let go, and passes later: the bale goes then, and at no fault.
+  const kept = trailing(rivalAsks, 23, 31);
+  close(kept.had, 31, 0.1);
+  expect(kept.over).toBeLessThan(0.1);
+  // Come and gone long before, it changes nothing.
+  close(trailing(rivalAsks, 5, 9).had, ENOUGH, 0.1);
+});
+
+test("the watch on the rivals catches one that keeps a bale for no reason", () => {
+  // One that never lets go, with nothing after it; and one that keeps on long after the danger has passed.
+  const never = () => ({ ask: true, back: false });
+  expect(trailing(never).over).toBeGreaterThan(LET_GO);
+  expect(trailing(never, 23, 31).over).toBeGreaterThan(LET_GO);
+  // Kept only for what it is of use against: an egg stops a tomato, and nothing makes a rocket worth keeping.
+  const over = (item, chaser) => overHeld()({ item, had: ENOUGH + 5, chaser, dt: DT });
+  expect([over(EGG, TOMATO), over(EGG, NEST), over(HONK, NEST), over(ROCKET, NEST), over(0, 0)]).toEqual([0, 5, 0, 5, 0]);
 });

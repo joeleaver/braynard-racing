@@ -20,6 +20,7 @@ pw.defineComponent("kart_items", {
   safe: doing(0, "Seconds left in which nothing hits it.", "s"),
   honk: doing(0, "Seconds left in which its Honk knocks things away.", "s"),
   splat: doing(0, "Seconds of mud left on its screen; a rival drives worse for it.", "s"),
+  after: pw.int(0, { group: "Doing", doc: "What is after it, however far off, counted from 1 in data/items.ts; 0 for nothing. A rival keeps some items for as long as something is." }),
   chaser: pw.int(0, { group: "Doing", doc: "What is after it and nearly here, counted from 1 in data/items.ts; 0 for nothing." }),
   chaserIn: doing(0, "Seconds until that arrives.", "s"),
   chaserYaw: doing(0, "The kart's own heading while it is warned, for the sign behind it: a screen can't read which way a thing faces.", "rad"),

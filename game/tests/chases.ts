@@ -6,6 +6,7 @@ import { courseAt } from "../data/courses";
 import { KARTS } from "./driver";
 import { MINE, away, button, drive, driveToFinish, give, goTo, has, heading, kart, pullIn, race, say, tap } from "./race_driver";
 import { put } from "./hazard_steps";
+import { LET_GO, overHeld } from "./holding";
 
 const NAMES = { [TOMATO]: "Item: rotten tomato", [PIE]: "Item: mud pie", [NEST]: "Item: hornet nest" };
 /** The Milk Run from its start to its finish, in metres. */
@@ -166,12 +167,15 @@ test("a nest leaves its sender alone, reaches the leader, and goes when the race
   game.run(600);
   give(game, NEST);
   tap(game);
-  let swarmed = "";
+  let swarmed = "", farOff = 0;
   for (let i = 0; i < RULES.nestLasts * 60 && race(game, "loose") > 0 && swarmed === ""; i++) {
     const first = inPlace(game, 1), before = has(game, "hits", first);
     game.run(1);
+    if (has(game, "after", first) === NEST && has(game, "chaser", first) === 0) farOff++;
     if (thing(game, NEST).get("loose_item", "over") >= RULES.nestHovers && has(game, "hits", first) > before) swarmed = first;
   }
+  // The leader's card says what is after it well before its driver is warned.
+  expect(farOff).toBeGreaterThan(30);
   expect(swarmed).not.toBe("");
   expect(swarmed).not.toBe(MINE);
   expect(has(game, "hits")).toBe(0);
@@ -210,12 +214,17 @@ for (const [name, place] of [["the Milk Run", "The Milk Run start"], ["the Barny
     say(game, "start");
     const seen = new Set();
     const before = {};
-    let sat = 0;
+    const over = Object.fromEntries(KARTS.map((n) => [n, overHeld()]));
+    let sat = 0, longest = 0;
     const watch = () => {
       for (const kartName of KARTS) {
         const used = has(game, "used", kartName);
         if (used > (before[kartName]?.used ?? 0) && kartName !== MINE) seen.add(before[kartName].item);
-        if (kartName !== MINE) sat = Math.max(sat, has(game, "had", kartName));
+        if (kartName !== MINE) {
+          const had = has(game, "had", kartName);
+          longest = Math.max(longest, had);
+          sat = Math.max(sat, over[kartName]({ item: has(game, "item", kartName), had, chaser: has(game, "after", kartName), dt: 1 / 60 }));
+        }
         before[kartName] = { used, item: has(game, "item", kartName) };
       }
       return false;
@@ -225,9 +234,10 @@ for (const [name, place] of [["the Milk Run", "The Milk Run start"], ["the Barny
     const field = KARTS.map((n) => game.object(n));
     console.log(`${name}: used ${[...seen].map((i) => ITEMS[i - 1]?.id).join(" ")}; hits ${hits(game).join(" ")}; times ${field.map((o) => o.get("kart", "finished").toFixed(1)).join(" ")}`);
     expect(seen.size).toBeGreaterThan(5);
-    // Nobody sits on a thing: an egg or a bale is trailed for 24 seconds at most, and then a moment to let go of it.
-    console.log(`longest held ${sat.toFixed(1)} s`);
-    expect(sat).toBeLessThan(26);
+    // Nobody sits on a thing: it goes after 24 seconds and a moment, or, when it is kept against something that
+    // is after its kart, a moment after that has gone (tests/holding.ts).
+    console.log(`longest held ${longest.toFixed(1)} s, for no reason ${sat.toFixed(1)} s`);
+    expect(sat).toBeLessThan(LET_GO);
     expect(field.filter((o) => o.get("kart", "finished") > 0).length).toBe(8);
     say(game, "leave");
     expect([race(game, "loose"), race(game, "karts")]).toEqual([0, 0]);

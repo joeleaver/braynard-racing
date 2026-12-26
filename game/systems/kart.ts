@@ -27,20 +27,25 @@ const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
 
 /** Which spark tier a drift of `charge` seconds has reached, given the seconds to each: 0 none, 1 blue, 2 orange, 3 purple. */
-export function tierOf(charge, blue, orange, purple) {
+export function tierOf(charge: number, blue: number, orange: number, purple: number): number {
   return charge >= purple ? 3 : charge >= orange ? 2 : charge >= blue ? 1 : 0;
 }
 
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/** Whether a kart sits on its brakes whatever its driver asks: parked, in the lobby and the results, and until the lights go green. */
+export function waits(kart: PwObject): boolean {
+  const phase = kart.get(R.phase);
+  return kart.get(R.parked) === 1 || (phase !== ROAM && (phase !== RACING || kart.get(R.clock) < kart.get(R.startDelay)));
+}
 
 pw.registerSystem("kart", { includeComponents: ["kart", "vehicle", "rigid_body"] }, ({ objects, physics }) => {
   const dt = objects.dt;
   for (const kart of objects) {
     // Until the lights go green, and in the lobby and the results, every kart sits on its brakes,
     // whatever its driver asks.
-    const phase = kart.get(R.phase);
-    const waiting = kart.get(R.parked) === 1 || (phase !== ROAM && (phase !== RACING || kart.get(R.clock) < kart.get(R.startDelay)));
+    const waiting = waits(kart);
     // Hit by an item, it goes round once with nobody at the wheel (systems/items.ts).
     const spin = kart.get(spun);
     const out = spin > 0;

@@ -8,6 +8,8 @@
 //   scene (place: a scene's name; testing runs only, for tests that need another scene than the first)
 //   road (back to the last safe spot), reload (the scene again)
 //   spawn (place: a blueprint's name, placed in front of your kart)
+//   part (place: farmland, signs or birds, n: 0 off, 1 back on; or air or tyre walls, off only; testing runs only, to
+//     measure what each costs, systems/test_parts.ts)
 //   item (n: which, counted from 1 in data/items.ts; in a county race, straight into your slot)
 //   money (n: added), unlock (everything), spot (save this spot now), clear (forget the save)
 pw.defineEvent("dev", { what: pw.text(), place: pw.text(), n: pw.float(0) });

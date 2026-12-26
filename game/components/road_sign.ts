@@ -5,6 +5,7 @@
 //
 // Grey-box for now: world-shape boards and posts. The sign kit's models come later from hifipushie
 // through the oxidegen MCP and replace these parts by name ("board", "post 1", "plate", "arm 2").
+// The galvanised posts of the guide, yield and bend signs have theirs (KIT_POSTS).
 // Posts are solid and boards aren't, so a kart hits the post.
 //
 // The sign stands on its object's origin, its face towards +Z: the approaching driver is on the +Z
@@ -157,11 +158,26 @@ function board(name, shape, w, h, t, cx, cy, face, colour, outline, back) {
   return { name, position: [cx, cy, 0], rotation: [90, 0, 0], scale: [r4(w), t, r4(h)], components: { world_shape: ws, material: { asset: back || GALV } } };
 }
 
+// The sign kit's galvanised posts, by thickness and height in metres. Each is a sleeve 5 mm outside the
+// cylinder of that size, its origin at the foot.
+const KIT_POSTS = {
+  "0.16x3.29": "3W2HD1E2K40PEM5HDM1BJ4ZJ03",
+  "0.1x2.2281": "7HW7JFW437DKWP6ENHQ5FC3GFK",
+  "0.1x2.75": "61677J8H86WNKED8DV2STKB7XZ",
+};
+// Every piece of the race and sign kit wears this one material, so they draw together.
+const KIT_LOOK = { slots: { "posts and boards#0": "6R1FKHNNTQQGPG3KFKA5K3E4MX" } };
+
+// One post's parts: the cylinder karts hit and, where the kit has a post that size, the model round it,
+// which casts the shadow instead.
 function post(name, x, z, height, d, colour) {
-  return {
+  const model = colour === GALV ? KIT_POSTS[r4(d) + "x" + r4(height)] : undefined;
+  const parts = [{
     name, position: [x, height / 2, z], scale: [d, height, d],
-    components: { world_shape: { shape: "Cylinder", solid: true, cast_shadows: true }, material: { asset: colour } },
-  };
+    components: { world_shape: { shape: "Cylinder", solid: true, cast_shadows: !model }, material: { asset: colour } },
+  }];
+  if (model) parts.push({ name: name + " model", position: [x, 0, z], scale: [1, 1, 1], components: { model: { asset: model }, material: KIT_LOOK } });
+  return parts;
 }
 
 function boxPart(name, pos, scale, colour, solid) {
@@ -179,7 +195,7 @@ function layoutSign(values) {
 
   if (s.family === "fingerpost") {
     const top = 3.1 * k, d = fam.post * k;
-    parts.push(post("post", 0, 0, top, d, WHITE_POST));
+    parts.push(...post("post", 0, 0, top, d, WHITE_POST));
     parts.push({ name: "finial", position: [0, top + 0.06 * k, 0], scale: [0.2 * k, 0.2 * k, 0.2 * k], components: { world_shape: { shape: "Sphere", solid: true }, material: { asset: WHITE_POST } } });
     let n = 0;
     for (let i = 1; i <= 4; i++) {
@@ -245,13 +261,13 @@ function layoutSign(values) {
     return { parts, missing };
   }
   const top = cy + h / 2 - 0.05 * k;
-  if (fam.posts === 1) parts.push(post("post", 0, behind, top, d, postColour));
+  if (fam.posts === 1) parts.push(...post("post", 0, behind, top, d, postColour));
   if (fam.posts === 2) {
     const x = Math.max(w * 0.3, w / 2 - Math.max(0.35, w * 0.15));
-    parts.push(post("post 1", -x, behind, top, d, postColour));
-    parts.push(post("post 2", x, behind, top, d, postColour));
+    parts.push(...post("post 1", -x, behind, top, d, postColour));
+    parts.push(...post("post 2", x, behind, top, d, postColour));
   }
-  if (fam.posts === 3) for (const [i, x] of [[1, -w * 0.35], [2, 0], [3, w * 0.35]]) parts.push(post("post " + i, x, behind, top, d, postColour));
+  if (fam.posts === 3) for (const [i, x] of [[1, -w * 0.35], [2, 0], [3, w * 0.35]]) parts.push(...post("post " + i, x, behind, top, d, postColour));
   return { parts, missing };
 }
 

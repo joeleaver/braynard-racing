@@ -1,6 +1,7 @@
 // The rules of the birds in the sky (systems/bird_rules.ts), without a game: when they are out, and that they fly on,
 // never jump, and lean the way they turn. The same in a running game is tests/birds.ts.
-import { GONE, crossAt, crossingAt, facing, heightAt, isOut, leanOf, sizeAt, soar, startSoaring, turningBy } from "../systems/bird_rules";
+import { BIRDS } from "../data/birds";
+import { GONE, crossAt, crossingAt, facing, heightAt, isOut, leanOf, placeOf, sizeAt, soar, startSoaring, swarmAt, turningBy } from "../systems/bird_rules";
 
 const HAWK = { flies: "circles", height: 42, speed: 9, far: 850, fade: 200, radius: 42, wander: 55, lean: 26, phase: 0.1, after: 0.5, before: 0.75, wet: false };
 const GEESE = { ...HAWK, flies: "crosses", height: 38, speed: 13, every: 170, first: 38, aside: 60 };
@@ -22,6 +23,46 @@ test("birds are out by day and in the dry, from after sunrise until before sunse
   expect(["rain", "snow"].map((falls) => isOut(HAWK, sky(13, falls)))).toEqual([false, false]);
   expect([13, 23].map((h) => isOut({ ...HAWK, wet: true }, sky(h, "rain")))).toEqual([true, false]);
   expect(isOut(HAWK, sky(-1))).toBe(true);
+});
+
+test("birds of the evening are out only toward sunset, and in the dry", () => {
+  const card = { ...HAWK, evening: 2.5, before: 0.4 };
+  expect([3, 7, 13, 17.4, 17.6, 19.5, 19.7, 23].map((h) => isOut(card, sky(h)))).toEqual([false, false, false, false, true, true, false, false]);
+  expect(isOut(card, sky(18, "rain"))).toBe(false);
+  expect(isOut(card, sky(-1))).toBe(false);
+});
+
+test("the hawks and the starlings are out of sight by sunset, whenever they set off", () => {
+  // The County's clock: half a game hour a minute. A flock that went up just before its time comes down as usual.
+  expect(BIRDS.starlings.aloft).toBeLessThan(BIRDS.starlings.before * 120);
+  for (const since of [0, 95, 240]) {
+    const card = { ...BIRDS.hawk, phase: since / 300 };
+    const bird = fly(startSoaring(card, since, true), card, card.before * 120, false, since);
+    expect(sizeAt(card, from(bird))).toBe(GONE);
+  }
+});
+
+test("starlings go up out of one place, over, and down into another, where they next go up", () => {
+  // How far up and down the birds get from the flock's middle, as materials/starlings.material.wgsl has them at its
+  // `wide` of 32; and the County's ground is at most 10 m below their home.
+  const card = BIRDS.starlings, reach = 37.8;
+  for (let n = 0; n < 12; n++) {
+    const [ax, az] = placeOf(card, n), [bx, bz] = placeOf(card, n + 1);
+    expect(Math.hypot(ax, az)).toBeLessThan(card.roam + 0.01);
+    expect(Math.hypot(ax - bx, az - bz)).toBeGreaterThan(card.roam);
+    const up = swarmAt(card, n, 0), down = swarmAt(card, n, card.aloft - 0.001);
+    expect(Math.hypot(up.x - ax, up.z - az) + Math.hypot(down.x - bx, down.z - bz)).toBeLessThan(0.01);
+    expect(Math.max(up.y, down.y) + reach).toBeLessThan(-10);
+    expect(swarmAt(card, n, card.aloft / 2).y).toBeCloseTo(card.height, 3);
+    expect(swarmAt(card, n, card.aloft)).toBe(null);
+    for (let since = 0; since < card.aloft - 0.1; since += 1.5) {
+      const a = swarmAt(card, n, since), b = swarmAt(card, n, since + 0.05);
+      expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeLessThan(0.05 * 20);
+      // It faces the way it goes: −Z turned by its heading.
+      const went = Math.hypot(a.x - b.x, a.z - b.z);
+      if (went > 0.01) expect((-Math.sin(a.heading) * (b.x - a.x) - Math.cos(a.heading) * (b.z - a.z)) / went).toBeGreaterThan(0.99);
+    }
+  }
 });
 
 test("a bird grows from nothing as it comes, and is its full size near home", () => {

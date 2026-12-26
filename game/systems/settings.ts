@@ -12,13 +12,15 @@
 import { seats } from "./state";
 import { OPTIONS } from "../data/options";
 import { startOver } from "../data/save";
+import type { Settings } from "../data/save";
 import { put } from "./put";
 
 /** The drive controls a player can rebind, in the order the screen lists them. */
 const REBINDABLE = ["stick", "gas", "brake", "drift", "item", "respawn", "menu", "map"];
 
 /** What the driver asks for each seat this tick, when an option changes it: { drift, autoGas }. */
-export const driving = new Map();
+export const driving = new Map<number, Asks>();
+type Asks = { drift?: number; autoGas?: boolean };
 
 const S = pw.component("seat");
 const f = Object.fromEntries(["settingsApplied", "setSub", "opts", "confirmClear", "driftLatch", "driftWas", "menuOpen", "menuPage", "radioStation"].map((n) => [n, S.property(n)]));
@@ -28,19 +30,19 @@ const driftButton = pw.action("drive", "drift");
 const statLoaded = S.property("statLoaded");
 const SETTINGS_TAB = 6;
 
-function settingsOf(save) {
-  const s = save.get("settings", {});
+function settingsOf(save: PwSave): Settings {
+  const s = save.get<Partial<Settings>>("settings", {});
   return { audio: s.audio ?? {}, graphics: s.graphics ?? {}, access: s.access ?? {}, game: s.game ?? {} };
 }
 
-function optsOf(settings) {
+function optsOf(settings: Settings): number {
   let bits = 0;
   for (const [name, [bit, part, start]] of Object.entries(OPTIONS)) if (settings[part][name] ?? start) bits |= bit;
   return bits;
 }
 
 /** Set sound or picture values on this player's machine, without letting a bad value stop the game. */
-function apply(what, n, values) {
+function apply(what: "volume" | "quality", n: number, values: Record<string, number> | Partial<PwQualityValues>) {
   try {
     if (what === "volume") pw.volume.set(n, values);
     else pw.quality.set(n, values);
@@ -133,7 +135,7 @@ pw.registerSystem("settings", { includeComponents: ["seat", "controls"], events:
     // Drift as a toggle, and auto-accelerate, for the driver.
     const opts = seat.get(f.opts);
     if (opts & (OPTIONS.driftToggle[0] | OPTIONS.autoGas[0])) {
-      const ask = {};
+      const ask: Asks = {};
       if (opts & OPTIONS.driftToggle[0]) {
         const down = seat.get(driftButton) === true;
         if (down && seat.get(f.driftWas) === 0) seat.set(f.driftLatch, seat.get(f.driftLatch) === 1 ? 0 : 1);

@@ -11,12 +11,15 @@ import { COWS, HOIST, MUD_SHORT } from "../data/hazards";
 
 /** A cow's leap, told of at `leapFrom`. */
 export type Leap = { at: number; from: number; to: number; went: number };
-/** The last leap of each cow, by cow; none for one that hasn't leapt. */
-type Leaps = readonly (Leap | undefined)[];
+/** The last leap of each cow, by cow, without how far it went; none for one that hasn't leapt. */
+type Leaps = readonly (Omit<Leap, "went"> | undefined)[];
 /** Where a cow of the file is, told of at `fileAt`. */
 export type Cow = { lane: number; up: number; out: boolean; ahead: number | null };
-/** A hazard as it stands in a race: with the cows' last leaps, if any has. */
-export type LiveHazard = Hazard & { leapt?: Leaps };
+type Cows = Extract<Hazard, { kind: "cows" }>;
+/** The cows as they stand in a race: with each one's last leap, if it has leapt. */
+export type LiveCows = Cows & { leapt: Omit<Leap, "went">[] };
+/** A hazard as it stands in a race. */
+export type LiveHazard = LiveCows | Exclude<Hazard, Cows>;
 /** Something as a box on the road, told of at `meets`. */
 export type RoadBox = { at: readonly number[]; across: readonly number[]; half: number[]; high: number };
 type KartBox = { at: readonly number[]; forward: readonly number[]; right: readonly number[] };

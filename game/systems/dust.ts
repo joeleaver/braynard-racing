@@ -26,7 +26,7 @@ const blowsOf = pw.field("kart_build", "blows");
 const PIECES = ["fxTrail", "fxExhaust", "fxSparkL", "fxSparkR"].map((n) => pw.object("kart_build", n));
 const EMITTERS = ["e1", "e2", "e3", "e4", "e5", "e6", "e7"].map((n) => pw.object("kart_fx", n));
 
-const BY_SURFACE = { dirt: 1, sand: 2, mud: 3, grass: 4, ice: 5 };
+const BY_SURFACE: Record<string, number> = { dirt: 1, sand: 2, mud: 3, grass: 4, ice: 5 };
 const SMOKE = 6;
 const SPARKS = 7;
 const EXHAUST_HARD = 8;
@@ -70,7 +70,7 @@ pw.registerSystem("dust", { includeComponents: ["kart", "kart_build"] }, ({ obje
         const trail = fx.get(e);
         if (trail === null || !trail.exists) continue;
         const k = trail.get(kind);
-        let on;
+        let on: boolean;
         if (k === EXHAUST_HARD) on = pulling;
         else if (k === EXHAUST_SOFT) on = !pulling;
         else if (k === SMOKE) on = smokes;

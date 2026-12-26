@@ -20,6 +20,7 @@ import { courseAt, gridPlace, outOfTime } from "../data/courses";
 import { kartOf } from "../data/karts";
 import { keepSpot, recordOn } from "../data/save";
 import { put } from "./put";
+import type { Course, CourseLine, Vec3 } from "../data/shapes";
 
 /** The stages on the road_race card. */
 const NONE = 0, GATHER = 1, RACE = 2, RESULT = 3;
@@ -31,7 +32,7 @@ const DROP = 0.12;
 const GIVE_UP = 3;
 const RIVALS = 7;
 
-const fieldsOf = (component, names) => Object.fromEntries(names.map((n) => [n, component.property(n)]));
+const fieldsOf = (component: PwComponent, names: string[]): Record<string, PwField> => Object.fromEntries(names.map((n) => [n, component.property(n)]));
 const r = fieldsOf(pw.component("road_race"), ["course", "stage", "clock", "finishedFor", "wait", "limit", "longest", "resultsFor", "shared", "firstFinish"]);
 const links = [...Array(RIVALS).keys()].map((i) => pw.object("road_race", `rival${i + 1}`));
 const S = pw.component("seat");
@@ -44,18 +45,22 @@ const player = pw.field("controls", "player");
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
 
+/** What a seat reports: the course it races (0 for none), its racer, the course it is offered, and when it finished. */
+type Player = { racing: number; racer: number; offered: number; finished: number };
+type Order = { join?: number; slot?: number; on?: number; results?: boolean; leave?: boolean; again?: boolean };
+
 /**
  * Objects belong to the system they are handed to, so the race works in steps each tick, passing plain
  * values: the seats report (`players`), the race decides (`orders`), and the seats and karts carry it out.
  */
-const players = new Map();
+const players = new Map<number, Player>();
 /** What each seat and its kart are to do this tick: { join (a course), slot, on (its course), results, leave, again }. */
-const orders = new Map();
+const orders = new Map<number, Order>();
 /** The course whose spawned rivals are to be readied this tick, 0 for none. */
 let ready = 0;
 /** Whether a race is on this tick, so another can't start. */
 let busy = false;
-const order = (n, what) => orders.set(n, { ...orders.get(n), ...what });
+const order = (n: number, what: Order) => orders.set(n, { ...orders.get(n), ...what });
 
 pw.registerSystem("road race seats", { includeComponents: ["seat", "controls"] }, ({ objects }) => {
   players.clear();
@@ -72,7 +77,7 @@ pw.registerSystem("road race seats", { includeComponents: ["seat", "controls"] }
 });
 
 /** Where grid place `slot` is, and which way it faces. */
-function standAt(line, course, slot) {
+function standAt(line: CourseLine, course: Course, slot: number): { to: Vec3; heading: number } {
   const { d, side } = gridPlace(course, slot);
   const [x, y, z] = line.at(d);
   const [hx, hz] = line.headingAt(d);
@@ -80,7 +85,7 @@ function standAt(line, course, slot) {
 }
 
 /** A kart's card put back to the start of a race on course `n`, or, for 0, to free roam. */
-function reset(kart, n) {
+function reset(kart: PwObject, n: number) {
   for (const name of ZEROES) kart.set(k[name], 0);
   kart.set(k.lastT, -1);
   kart.set(k.course, n);
@@ -89,14 +94,14 @@ function reset(kart, n) {
   kart.set(k.clock, n > 0 ? -SETTLE : 0);
 }
 
-const rivalsOf = (o) => links.map((l) => o.get(l)).filter((kart) => kart !== null && kart.exists);
+const rivalsOf = (o: PwObject) => links.map((l) => o.get(l)).filter((kart): kart is PwObject => kart !== null && kart.exists);
 /** The seats in the race whose player is still here, with a kart. */
 const racersIn = () => [...players].filter(([, p]) => p.racing > 0);
 /** The grid places the rivals take, front first: all but the player's. */
-const rivalSlots = (course) => [...Array(course.field).keys()].map((i) => i + 1).filter((i) => i !== course.slot);
+const rivalSlots = (course: Course) => [...Array(course.field).keys()].map((i) => i + 1).filter((i) => i !== course.slot);
 
 /** Spawn the rivals on the grid, shuffled: every racer but `racer`, the player's own, as many as the course has room for. */
-function gather(o, racer, n) {
+function gather(o: PwObject, racer: number, n: number) {
   const course = courseAt(n), line = lineOfCourse(n);
   const others = [1, 2, 3, 4, 5, 6, 7, 8].filter((i) => i !== racer);
   for (let i = others.length - 1; i > 0; i--) {
@@ -113,7 +118,7 @@ function gather(o, racer, n) {
 }
 
 /** Everyone to their places on the grid, and the countdown from the top. */
-function lineUp(o) {
+function lineUp(o: PwObject) {
   const n = o.get(r.course);
   const course = courseAt(n);
   // The rivals were spawned in theirs.
@@ -125,7 +130,7 @@ function lineUp(o) {
 }
 
 /** The race is over: the rivals go, and whoever is left in it roams. */
-function end(o) {
+function end(o: PwObject) {
   for (const [n] of racersIn()) order(n, { leave: true });
   for (const kart of rivalsOf(o)) kart.despawn();
   for (const l of links) o.set(l, null);
@@ -139,7 +144,7 @@ pw.registerSystem("road race", { includeComponents: ["road_race"], events: ["rac
   for (const o of objects) {
     // The race to gather once everything said this tick is heard: { seat, racer, course }. Spawned karts can't be
     // taken away until they land, a tick later, so a race started and left in one tick spawns none.
-    let begin = null;
+    let begin: { seat: number; racer: number; course: number } | null = null;
     for (const e of events) {
       const p = players.get(e.seat);
       if (p === undefined) continue;
@@ -205,7 +210,7 @@ pw.registerSystem("road race", { includeComponents: ["road_race"], events: ["rac
 });
 
 /** The race's own marks on a seat, as a race starts. */
-function freshCard(n, rig, course) {
+function freshCard(n: number, rig: PwObject, course: Course) {
   rig.set(s.racePrize, -1);
   rig.set(s.raceMedal, 0);
   rig.set(s.raceNew, 0);
@@ -246,7 +251,7 @@ pw.registerSystem("road race seats' orders", { includeComponents: ["seat", "cont
 });
 
 /** A kart back to free roam, from where it is; or, if that's off the road or on its side, from the road beside it. */
-function release(n, kart) {
+function release(n: number, kart: PwObject) {
   const near = kart.get(k.course) > 0 ? placeOn(kart) : null;
   const q = kart.get(rotation);
   const upright = 1 - 2 * (q[0] * q[0] + q[2] * q[2]);

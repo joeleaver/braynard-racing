@@ -18,13 +18,13 @@ const k = Object.fromEntries(
 );
 const player = pw.field("controls", "player");
 const mass = pw.field("rigid_body", "mass");
-const STATS = STAT_NAMES.map((n) => [n, K.property(n)]);
+const STATS = STAT_NAMES.map((n): [name: string, field: PwField] => [n, K.property(n)]);
 
 /** A kart takes its racer's handling: what the lobby's card shows is how it drives. */
-function tune(kart) {
+function tune(kart: PwObject) {
   const r = racer(kart.get(k.racer));
   if (r === undefined) return;
-  const stats = statsOf(r);
+  const stats: Record<string, number> = statsOf(r);
   for (const [n, field] of STATS) kart.set(field, stats[n]);
   kart.set(mass, stats.mass);
 }
@@ -44,26 +44,26 @@ const SLOTS = [
 ];
 
 /** Who drives racer `n` this race: the seat that picked it, else 0 (the game). */
-function driverOf(n, assigned) {
+function driverOf(n: number, assigned: Map<number, number | undefined>) {
   for (const [seat, racer] of assigned) if (racer === n) return seat;
   return 0;
 }
 
 /** Each player in the lobby and the racer they drive: their pick, or the first one nobody has. */
 function assign() {
-  const assigned = new Map();
+  const assigned = new Map<number, number | undefined>();
   for (const seat of players()) if (pickOf(seat) > 0) assigned.set(seat, pickOf(seat));
   const free = [1, 2, 3, 4, 5, 6, 7, 8].filter((n) => ![...assigned.values()].includes(n));
   for (const seat of players()) if (!assigned.has(seat)) assigned.set(seat, free.shift());
   return assigned;
 }
 
-function reset(kart) {
+function reset(kart: PwObject) {
   for (const n of ["progress", "raceTime", "lapStart", "lastLap", "bestLap", "lapsDone", "finished", "boost", "driftDir", "charge", "held", "airborne", "clock", "place", "steerAsk", "gasAsk", "brakeAsk", "driftAsk", "respawnAsk"]) kart.set(k[n], 0);
   kart.set(k.lastT, -1);
 }
 
-function park(kart, slot) {
+function park(kart: PwObject, slot: number) {
   const track = kart.get(trackOf);
   const [x, z] = SLOTS[slot];
   // On the road's surface there: the centre line's height at the nearest point, a little above it.

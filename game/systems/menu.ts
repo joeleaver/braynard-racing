@@ -24,7 +24,7 @@ const a = Object.fromEntries(["menu", "map", "stick", "gas", "brake", "drift", "
 export const TABS = 9;
 const QUIT = 8;
 
-function open(seat, n, page) {
+function open(seat: PwObject, n: number, page: number) {
   if (seat.get(f.menuOpen) === 0) pauseSave.add(n);
   seat.set(f.menuOpen, 1);
   seat.set(f.menuPage, page);

@@ -35,13 +35,13 @@ const FALLEN = 12;
 const TURN_SHOWS = 160;
 
 /** Which way a corner goes, as the HUD's arrows count: 1 a bear, 2 a turn, 3 a sharp one, negative left. */
-const arrowOf = (angle) => Math.sign(angle) * (Math.abs(angle) < 0.87 ? 1 : Math.abs(angle) < 2.2 ? 2 : 3);
+const arrowOf = (angle: number) => Math.sign(angle) * (Math.abs(angle) < 0.87 ? 1 : Math.abs(angle) < 2.2 ? 2 : 3);
 
 pw.registerSystem("laps", { phase: "react", includeComponents: ["kart", "rigid_body"] }, ({ objects }) => {
   const dt = objects.dt;
   // Every kart with what it is placed by: { kart, course, finished, progress, place }, the numbers as its card keeps
   // them (32 bits), so that two karts as good as level are placed as the card says.
-  const field = [];
+  const field: { kart: PwObject; course: number; finished: number; progress: number; place: number }[] = [];
   for (const kart of objects) {
     // The race clock runs only in a race; the lobby and the results hold it.
     const racing = kart.get(R.phase) === RACING;

@@ -18,6 +18,8 @@ import { startOf, headingOf, saveNow, pauseSave } from "./dev_seats";
 import { regionAt } from "./regions";
 import { drivenKart } from "./players";
 import { put } from "./put";
+import type { Stands } from "./state";
+import type { Vec2 } from "../data/shapes";
 
 /** Seconds of safe driving between saved spots. */
 const SPOT_EVERY = 10;
@@ -28,7 +30,7 @@ const f = Object.fromEntries(["placed", "spotClock", "money", "spotSaved", "mone
 const MONEY_SHOWS = 4;
 const player = pw.field("controls", "player");
 /** Where guests arrive around the host, in metres to the host's right and behind them, in arrival order. */
-const AROUND = [[2.5, 0], [-2.5, 0], [0, 4.5], [2.5, 4.5], [-2.5, 4.5], [0, 9], [2.5, 9]];
+const AROUND: Vec2[] = [[2.5, 0], [-2.5, 0], [0, 4.5], [2.5, 4.5], [-2.5, 4.5], [0, 9], [2.5, 9]];
 
 pw.registerSystem("arrivals", { includeComponents: ["seat", "controls"] }, ({ objects }) => {
   const boss = host();
@@ -73,7 +75,7 @@ const airborne = K.property("airborne");
 const course = K.property("course");
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
-const standing = new Map();
+const standing = new Map<number, Stands & { safe: boolean }>();
 
 pw.registerSystem("safe spots", { phase: "react", includeComponents: ["kart", "rigid_body"] }, ({ objects, physics }) => {
   standing.clear();

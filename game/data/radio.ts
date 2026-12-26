@@ -102,7 +102,7 @@ export const VOLUME_STEPS = 10;
 export const soundOf = (title: string) => `Radio: ${title}`;
 
 /** The place in STATIONS of the station with this id; the first for an id there isn't. */
-export const stationAt = (id: string) => Math.max(0, STATIONS.findIndex((s) => s.id === id));
+export const stationAt = (id: string | undefined) => Math.max(0, STATIONS.findIndex((s) => s.id === id));
 
 /** The volume one press up (`by` 1) or down (`by` -1) from `v`, on whole steps from 0 to 1. */
 export const volumeStep = (v: number, by: number) => Math.max(0, Math.min(VOLUME_STEPS, Math.round(v * VOLUME_STEPS) + by)) / VOLUME_STEPS;

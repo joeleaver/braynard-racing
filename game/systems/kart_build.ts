@@ -15,6 +15,8 @@ import { kartOf, EFFECTS } from "../data/karts";
 import { WHEELS, ATTACHMENTS, SOCKETS, buildOf, signatureOf, handlingOf } from "../data/parts";
 import { STAT_NAMES } from "../data/handling";
 import { race } from "./state";
+import type { Build } from "../data/parts";
+import type { Quat } from "../data/shapes";
 
 const B = pw.component("kart_build");
 const L = Object.fromEntries(
@@ -29,13 +31,13 @@ const racerOf = pw.field("kart", "racer");
 const player = pw.field("controls", "player");
 const radius = pw.field("wheel", "radius");
 const mass = pw.field("rigid_body", "mass");
-const STATS = STAT_NAMES.map((n) => [n, pw.field("kart", n)]);
+const STATS = STAT_NAMES.map((n): [string, PwField] => [n, pw.field("kart", n)]);
 
 /** How every kart's tyre models hang under their wheels: turned half round, outside face out (systems/front_tyres.ts). */
 const REST = pw.axisAngle([0, 1, 0], Math.PI);
 
 /** Spawn a part on the kart, saying in the log (not throwing) when the kart has no such socket. */
-function fit(kart, blueprint, socket, more = {}) {
+function fit(kart: PwObject, blueprint: string, socket: string, more: { rotation?: Quat; scale?: number } = {}): PwSpawned | null {
   try {
     return pw.spawn(pw.blueprint(blueprint), { parent: kart, socket, ...more });
   } catch (e) {
@@ -45,7 +47,7 @@ function fit(kart, blueprint, socket, more = {}) {
 }
 
 /** Take the build's parts off, and show the stock tyres again. */
-function strip(kart) {
+function strip(kart: PwObject) {
   // The tyres it is left with may have been put away turned (systems/front_tyres.ts).
   kart.set(turned, 1);
   for (let i = 1; i <= 4; i++) {
@@ -63,8 +65,8 @@ function strip(kart) {
 }
 
 /** What the game's own karts are fitted with, as `fitted` is written, by racer: always the same for the same racer. */
-const stocks = [];
-const stockOf = (n, build) => (stocks[n] ??= signatureOf(n, build));
+const stocks: string[] = [];
+const stockOf = (n: number, build: Build) => (stocks[n] ??= signatureOf(n, build));
 
 pw.registerSystem("kart build", { includeComponents: ["kart", "kart_build", "controls"] }, ({ objects }) => {
   for (const kart of objects) {

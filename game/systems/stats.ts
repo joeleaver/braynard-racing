@@ -18,7 +18,7 @@ const AIR_MIN = 0.25;
 // After physics: what each player's kart is doing this tick.
 const K = pw.component("kart");
 const k = Object.fromEntries(["human", "speed", "driftDir", "airborne", "boost"].map((n) => [n, K.property(n)]));
-const doing = new Map();
+const doing = new Map<number, { speed: number; drifting: boolean; air: number; boost: number }>();
 
 pw.registerSystem("stats karts", { phase: "react", includeComponents: ["kart"] }, ({ objects }) => {
   doing.clear();
@@ -33,9 +33,9 @@ const f = Object.fromEntries(
   ["statLoaded", "statFlush", "statPlayed", "statDriven", "statBestDrift", "statBestAir", "statDrifts", "statTurbos", "statDriftNow", "statAirNow", "eggs", "racerBits"].map((n) => [n, S.property(n)]),
 );
 const player = pw.field("controls", "player");
-const KEYS = [["played", "statPlayed"], ["driven", "statDriven"], ["longestDrift", "statBestDrift"], ["longestAir", "statBestAir"], ["drifts", "statDrifts"], ["turbos", "statTurbos"]];
+const KEYS: [stat: keyof typeof FRESH_STATS, field: string][] = [["played", "statPlayed"], ["driven", "statDriven"], ["longestDrift", "statBestDrift"], ["longestAir", "statBestAir"], ["drifts", "statDrifts"], ["turbos", "statTurbos"]];
 
-function flush(seat, n) {
+function flush(seat: PwObject, n: number) {
   const save = pw.save(n);
   const kept = { ...FRESH_STATS, ...save.get("stats", {}) };
   for (const [key, field] of KEYS) kept[key] = Math.round(seat.get(f[field]) * 10) / 10;
@@ -62,9 +62,9 @@ pw.registerSystem("stats", { phase: "react", includeComponents: ["seat", "contro
       seat.set(f.statLoaded, 1);
     }
     // For the Scrapbook and the Racers tab: golden eggs found and racers unlocked.
-    const eggs = save.get("progress", {}).eggs;
+    const eggs = save.get<{ eggs?: string[] }>("progress", {}).eggs;
     put(seat, f.eggs, Array.isArray(eggs) ? eggs.length : 0);
-    const racers = save.get("unlocks", {}).racers;
+    const racers = save.get<{ racers?: number[] }>("unlocks", {}).racers;
     put(seat, f.racerBits, Array.isArray(racers) ? racers.reduce((bits, r) => bits | (1 << (r - 1)), 0) : 1);
 
     seat.set(f.statPlayed, seat.get(f.statPlayed) + dt);

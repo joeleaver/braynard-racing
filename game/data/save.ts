@@ -26,7 +26,7 @@ export const FRESH_STATS = { played: 0, driven: 0, longestDrift: 0, longestAir: 
 type Progress = { season: number; won: Record<string, number>; courses: Record<string, CourseRecord>; eggs: string[]; achievements: string[] };
 type Unlocks = { racers: number[]; parts: string[]; attachments: string[]; paint: string[] };
 /** What the settings screens keep, each by its name. */
-export type Settings = { audio: Record<string, number>; graphics: Record<string, unknown>; access: Record<string, boolean>; game: Record<string, boolean> };
+export type Settings = { audio: Record<string, number>; graphics: Partial<PwQualityValues> & { preset?: string }; access: Record<string, boolean>; game: Record<string, boolean> };
 type Journal = { tracked: string; quests: Record<string, { step: number; done: boolean }>; rumours: string[] };
 type Fresh = {
   progress: Progress;

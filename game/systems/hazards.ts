@@ -17,16 +17,18 @@ import { placeAt } from "./hazard_places";
 import { RACE, field, isKart } from "./items_field";
 import { hitKart } from "./being_hit";
 import { axesOf } from "./axes";
+import type { LiveHazard } from "./hazard_rules";
+import type { CourseLine } from "../data/shapes";
 
 /** The hazards of the course being raced, for the rivals: its list, and the clock they go by. Made afresh every tick. */
-export const hazards = { list: [], clock: 0 };
+export const hazards = { list: [] as LiveHazard[], clock: 0 };
 
 /**
  * This tick's: the course's line; the karts a cow has touched, by their place in field.karts (the way across the road,
  * and which side of the cow they are shoved to, below 0 the left); and how many cows there are.
  */
-let line = null;
-const touched = new Map();
+let line: CourseLine | null = null;
+const touched = new Map<number, { across: readonly number[]; past: number }>();
 let cows = 0;
 
 const clockOf = pw.field("road_race", "hazardClock");
@@ -53,7 +55,7 @@ pw.registerSystem("hazards", { includeComponents: ["road_race"] }, ({ objects })
 /** How much a cow bobs as it walks, in metres, and rolls from side to side, in radians. */
 const BOB = 0.04;
 const WADDLE = 0.06;
-const cow = Object.fromEntries(["number", "leaptAt", "leaptFrom", "leaptTo"].map((n) => [n, pw.field("crossing_cow", n)]));
+const cow: Record<string, PwField> = Object.fromEntries(["number", "leaptAt", "leaptFrom", "leaptTo"].map((n) => [n, pw.field("crossing_cow", n)]));
 const look = pw.object("crossing_cow", "look");
 /** A kart whose middle is further than this from a cow's, either way along the ground, can't be touching it, in metres: more than half of each, corner to corner. */
 const TOUCHING = COWS.long + COWS.wide + 1.5;
@@ -126,7 +128,7 @@ pw.registerSystem("hazards up", { includeComponents: ["road_race"] }, ({ objects
   for (let i = 0; i < Math.min(AT_ONCE, COWS.count - cows); i++) pw.spawn(pw.blueprint("Crossing cow"), { position: { x, y, z }, rotation: pw.axisAngle([0, 1, 0], heading + Math.PI / 2) });
 });
 
-const bales = [[-1, "left"], [1, "right"]].map(([side, name]) => ({ side, struck: pw.field("hay_hoist", `${name}Struck`), link: pw.object("hay_hoist", name), rope: pw.object("hay_hoist", `${name}Rope`) }));
+const bales = ([[-1, "left"], [1, "right"]] satisfies [number, string][]).map(([side, name]) => ({ side, struck: pw.field("hay_hoist", `${name}Struck`), link: pw.object("hay_hoist", name), rope: pw.object("hay_hoist", `${name}Rope`) }));
 const scale = pw.vec3("transform", "scale");
 const working = pw.field("hay_hoist", "working");
 /** A frame this near where a course says one is, in metres, is that course's. */

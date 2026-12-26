@@ -17,6 +17,8 @@ import { county } from "./map_roads";
 import { nearestNode, waysTo } from "./road_graph";
 import { alongRoute, compass, crumbsAhead, crumbsAlong, nextTurn, routeFrom, wrap } from "./route";
 import { put } from "./put";
+import type { Route } from "./route";
+import type { Stands } from "./state";
 import { isOn } from "../data/options";
 import { SHEET, SNAP, ZOOM_MIN, ZOOM_MAX, ARRIVE, COURSE, CRUMB, CRUMBS, NEAR_CRUMB, NEAR_CRUMBS, PLAYER, REVEAL, TURN_SHOWS, packCrumbs } from "../data/map";
 
@@ -40,7 +42,7 @@ const BIT = { open: 1, zoomIn: 2, zoomOut: 4, mark: 8, clear: 16 };
 // ---- Where everyone is -------------------------------------------------------------------------
 
 /** Each player's kart this tick, by seat number: { at, heading }. Rebuilt every tick. */
-const karts = new Map();
+const karts = new Map<number, Stands>();
 
 pw.registerSystem("map players", { includeComponents: ["map_view", "seat", "controls"] }, ({ objects }) => {
   karts.clear();
@@ -76,8 +78,9 @@ const pinKind = pw.field("map_pin", "kind");
 const pinLabel = pw.text("map_pin", "label");
 const pinAlways = pw.field("map_pin", "always");
 const pinFound = pw.field("map_pin", "found");
+type Pin = { name: string | null; kind: number; x: number; z: number; found: number };
 /** This tick's pins: { name, kind, x, z, found }. Rebuilt every tick from the pins in the world. */
-let pins = [];
+let pins: Pin[] = [];
 
 pw.registerSystem("map pins", { includeComponents: ["map_pin"] }, ({ objects }) => {
   pins = [];
@@ -95,17 +98,18 @@ pw.registerSystem("map pins", { includeComponents: ["map_pin"] }, ({ objects }) 
     pins.push({ name: o.get(pinLabel), kind, x, z, found });
   }
 });
-const seen = (p, seat) => ((p.found >> (seat - 1)) & 1) === 1;
+const seen = (p: Pin, seat: number) => ((p.found >> (seat - 1)) & 1) === 1;
 
 // ---- The way there ------------------------------------------------------------------------------
 
 /** Within this of a road's middle is on it: half the Ring's width, in metres. */
 const ON_ROAD = 15;
 /** Each seat's ways to its waypoint and its route from where it was, kept until an end moves. Worked out again if missing. */
-const routes = new Map();
+const routes = new Map<number, Way>();
+type Way = { key: string; x: number; z: number; hop: (number | null)[]; from: number; route: Route | null; crumbs?: string };
 
 /** The route from `at` to [x, z] for a seat, or null where no road leads. */
-function routeFor(seat, at, x, z) {
+function routeFor(seat: number, at: readonly number[], x: number, z: number): Way | null {
   const g = county.graph;
   if (g.nodes.length === 0) return null;
   const from = nearestNode(g, at[0], at[1], at[2]);
@@ -125,7 +129,7 @@ function routeFor(seat, at, x, z) {
 }
 
 /** Keep a player's waypoint: how far and which way, the route and its next turn; true once they've arrived. */
-function guide(me, seat, { at, heading }) {
+function guide(me: PwObject, seat: number, { at, heading }: Stands): boolean {
   const x = me.get(f.wpX);
   const z = me.get(f.wpZ);
   const straight = Math.hypot(x - at[0], z - at[2]);
@@ -158,9 +162,9 @@ pw.registerSystem("map", { includeComponents: ["map_view", "seat", "controls"], 
   for (const me of objects) {
     const seat = me.get(player);
     if (me.get(f.on) !== 1) continue;
-    const mark = (x, z, name) => { me.set(f.wpOn, 1); me.set(f.wpX, x); me.set(f.wpZ, z); me.set(t.wpName, name); };
+    const mark = (x: number, z: number, name: string | null) => { me.set(f.wpOn, 1); me.set(f.wpX, x); me.set(f.wpZ, z); me.set(t.wpName, name); };
     const clear = () => { me.set(f.wpOn, 0); me.set(f.turn, 0); me.set(t.wpName, ""); me.set(t.route, ""); me.set(t.near, ""); routes.delete(seat); };
-    const show = (on) => {
+    const show = (on: boolean) => {
       me.set(f.open, on ? 1 : 0);
       if (on) { me.set(f.cx, me.get(f.atX)); me.set(f.cz, me.get(f.atZ)); } // opens on you
     };
@@ -193,7 +197,7 @@ pw.registerSystem("map", { includeComponents: ["map_view", "seat", "controls"], 
     // The map's own controls: a press acts once.
     const held = me.get(f.held);
     const now = (me.get(a.open) ? BIT.open : 0) | (me.get(a.zoomIn) ? BIT.zoomIn : 0) | (me.get(a.zoomOut) ? BIT.zoomOut : 0) | (me.get(a.mark) ? BIT.mark : 0) | (me.get(a.clear) ? BIT.clear : 0);
-    const pressed = (b) => (now & b) !== 0 && (held & b) === 0;
+    const pressed = (b: number) => (now & b) !== 0 && (held & b) === 0;
     put(me, f.held, now);
     if (pressed(BIT.open) && !paused) show(me.get(f.open) !== 1);
 
@@ -215,7 +219,7 @@ pw.registerSystem("map", { includeComponents: ["map_view", "seat", "controls"], 
       if (pressed(BIT.mark) && (now & BIT.zoomIn) === 0) {
         const cx = me.get(f.cx);
         const cz = me.get(f.cz);
-        let snap = null;
+        let snap: Pin | null = null;
         let snapD = SNAP / me.get(f.zoom);
         for (const p of pins) {
           const d = Math.hypot(p.x - cx, p.z - cz);
@@ -232,7 +236,7 @@ pw.registerSystem("map", { includeComponents: ["map_view", "seat", "controls"], 
     if (me.get(f.wpOn) === 1 && guide(me, seat, kart)) clear();
 
     // The nearest start arch, for the compass's flag: they stand tall by the road, so found or not.
-    let arch = null;
+    let arch: { d: number; p: Pin } | null = null;
     for (const p of pins) {
       const d = Math.hypot(p.x - kart.at[0], p.z - kart.at[2]);
       if (p.kind === COURSE && (arch === null || d < arch.d)) arch = { d, p };

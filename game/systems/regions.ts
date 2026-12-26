@@ -6,6 +6,7 @@
 import { race, seats, ROAM } from "./state";
 import { drivenKart } from "./players";
 import { put } from "./put";
+import type { Vec2 } from "../data/shapes";
 
 /** How long a region's name stays on the HUD after you drive in, in seconds. */
 const NAME_SHOWS = 4;
@@ -16,7 +17,7 @@ const R = pw.component("region");
 const regionName = R.text("name");
 // The outlines, rebuilt only when a region's curve or name changes (derived from the scene, so a rewind
 // can't leave them wrong).
-const outlines = { key: "", list: [] };
+const outlines = { key: "", list: [] as { name: string; points: Vec2[] }[] };
 
 pw.registerSystem("region outlines", { phase: "react", includeComponents: ["region", "curve"] }, ({ objects }) => {
   const list = [...objects];
@@ -25,7 +26,7 @@ pw.registerSystem("region outlines", { phase: "react", includeComponents: ["regi
   outlines.key = key;
   outlines.list = list.map((o) => ({
     name: o.get(regionName) ?? "",
-    points: [...Array(SAMPLES).keys()].map((i) => {
+    points: [...Array(SAMPLES).keys()].map((i): Vec2 => {
       const p = o.curve.at(i / SAMPLES);
       return [p[0], p[2]];
     }),
@@ -33,7 +34,7 @@ pw.registerSystem("region outlines", { phase: "react", includeComponents: ["regi
 });
 
 /** Whether [x, z] is inside a closed outline (even-odd rule). */
-function inside(points, x, z) {
+function inside(points: Vec2[], x: number, z: number): boolean {
   let yes = false;
   for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
     const [xi, zi] = points[i];
@@ -44,7 +45,7 @@ function inside(points, x, z) {
 }
 
 /** The region at [x, z]: its name, or "" between regions. The first that holds it wins. */
-export function regionAt(x, z) {
+export function regionAt(x: number, z: number): string {
   for (const r of outlines.list) if (inside(r.points, x, z)) return r.name;
   return "";
 }

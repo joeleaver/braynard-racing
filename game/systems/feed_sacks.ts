@@ -11,6 +11,8 @@ import { sacksOf } from "./course_sacks";
 import { sharedOut } from "./item_rules";
 import { groundUnder } from "./course_dressing";
 import { GATHER, field, isKart } from "./items_field";
+import type { Sack } from "./course_sacks";
+import type { CourseLine, Vec3 } from "../data/shapes";
 
 const back = pw.field("feed_sack", "back");
 const look = pw.object("feed_sack", "look");
@@ -29,25 +31,25 @@ const EACH = 1.6;
 const SEEN = 120;
 
 /** Where the sacks standing now are. */
-let up = [];
+let up: Vec3[] = [];
 /** The last course's sacks, worked out once: always the same for the same line. */
-let worked = { line: null, sacks: [] };
+let worked: { line: CourseLine | null; sacks: Sack[] } = { line: null, sacks: [] };
 /** The sacks of the course being raced; none with no race on. */
-function planned() {
+function planned(): Sack[] {
   const line = field.course > 0 ? lineOfCourse(field.course) : null;
   if (line === null) return [];
   if (worked.line !== line) worked = { line, sacks: sacksOf(line, courseAt(field.course)) };
   return worked.sacks;
 }
 /** Whether a sack that stands at `at` is the planned one. */
-const isAt = (at, p) => {
+const isAt = (at: readonly number[], p: Sack) => {
   const x = at[0] - p.at[0], z = at[2] - p.at[2];
   return x * x + z * z < 0.25;
 };
 /** Which planned sack each one was last tick, by its turn: looked at first, and only searched for when it isn't that one. */
-let turns = [];
-function whichOf(plan, at, turn) {
-  const last = plan[turns[turn]];
+let turns: number[] = [];
+function whichOf(plan: Sack[], at: readonly number[], turn: number): Sack | undefined {
+  const last: Sack | undefined = plan[turns[turn]];
   if (last !== undefined && isAt(at, last)) return last;
   const n = plan.findIndex((p) => isAt(at, p));
   turns[turn] = n;

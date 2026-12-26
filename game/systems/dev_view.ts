@@ -6,6 +6,7 @@
 import { dev, seats } from "./state";
 import { axesOf } from "./axes";
 import { put } from "./put";
+import type { Quat } from "../data/shapes";
 
 const C = pw.component("freeCamera");
 const c = Object.fromEntries(["seat", "speed", "turn", "mouse", "yaw", "pitch"].map((n) => [n, C.property(n)]));
@@ -33,7 +34,7 @@ pw.registerSystem("free cameras", { phase: "react", includeComponents: ["freeCam
     let yaw = cam.get(c.yaw) - input.look[0] * cam.get(c.turn) * dt - input.mouse[0] * cam.get(c.mouse);
     let pitch = cam.get(c.pitch) + input.look[1] * cam.get(c.turn) * dt - input.mouse[1] * cam.get(c.mouse);
     pitch = Math.max(-LIMIT, Math.min(LIMIT, pitch));
-    const q = [
+    const q: Quat = [
       Math.cos(yaw / 2) * Math.sin(pitch / 2),
       Math.sin(yaw / 2) * Math.cos(pitch / 2),
       -Math.sin(yaw / 2) * Math.sin(pitch / 2),

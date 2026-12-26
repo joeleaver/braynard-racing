@@ -8,6 +8,8 @@
 // fitted wheels' (its tyre link), so a kart's wheels can be swapped (systems/kart_build.ts).
 //
 // Runs in `react`, after the steer has been asked and the wheels have rolled.
+import type { Quat } from "../data/shapes";
+
 const lockOf = pw.field("kart", "wheelSteerLock");
 const turned = pw.field("kart_build", "turned");
 const steers = pw.field("wheel", "steers");
@@ -22,7 +24,7 @@ const SLOTS = [1, 2, 3, 4].map((i) => ({
 const REST = pw.axisAngle([0, 1, 0], Math.PI);
 
 /** The rotation `a` then `b` (b applied first), quaternions [x, y, z, w]. */
-function mul(a, b) {
+function mul(a: Quat, b: Quat): Quat {
   const [ax, ay, az, aw] = a;
   const [bx, by, bz, bw] = b;
   return [

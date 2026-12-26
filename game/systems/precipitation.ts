@@ -21,7 +21,7 @@ const here = pw.field("seat", "here");
 
 /** Whether anyone looks through the emitter's camera: with a seat named, only while a player is on it;
  * with none, always (a scene's one camera). */
-function watched(o) {
+function watched(o: PwObject): boolean {
   const seat = o.get(seatOf);
   if (seat === null) return true;
   return seat.exists && seat.get(here) === 1;

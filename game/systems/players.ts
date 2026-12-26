@@ -25,13 +25,13 @@ const rotation = pw.quat("transform", "rotation");
 const DROP = 0.4;
 
 /** The kart a seat's player drives now; null outside the open world's rigs, and on the tick it is spawned. */
-export function drivenKart(seat) {
+export function drivenKart(seat: PwObject): PwObject | null {
   const kart = seat.get(kartLink);
   return kart !== null && kart.exists ? kart : null;
 }
 
 /** The racer a player's loadout names, if they've unlocked it; Hettie otherwise. */
-function loadoutRacer(n) {
+function loadoutRacer(n: number): number {
   const save = pw.save(n);
   const want = save.get("loadout", { racer: 1 })?.racer ?? 1;
   const open = save.get("unlocks", { racers: [1] })?.racers ?? [1];

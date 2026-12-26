@@ -9,6 +9,7 @@ import { lineOfCourse } from "./race_line";
 import { dressingOf, facing, groundUnder, roomFor, standOf } from "./course_dressing";
 import { courseAt } from "../data/courses";
 import { axesOf } from "./axes";
+import type { CourseLine, Fixture, Piece, Quat, RoadGraph, Vec3 } from "../data/shapes";
 
 const R = pw.component("road_race");
 const [courseOf, stage] = ["course", "stage"].map((n) => R.property(n));
@@ -24,7 +25,7 @@ const DEEP = 400;
 
 /** What tells a kart from the ground: every kart has a top speed, and a card that isn't there reads 0. */
 const topSpeed = pw.field("kart", "topSpeed");
-const isKart = (o) => o !== null && o.get(topSpeed) > 0;
+const isKart = (o: PwObject | null) => o !== null && o.get(topSpeed) > 0;
 
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
@@ -34,17 +35,18 @@ const [fills, across, along] = ["fills", "across", "along"].map((n) => F.propert
 /** The course whose pieces should be standing; 0 for none. */
 let standing = 0;
 /** Where this tick's karts are. */
-let karts = [];
+let karts: Vec3[] = [];
 /** How many pieces stand this tick, and where: null when there are as many as the last course worked out has, and nobody needs to know. */
-let count = 0, up = null;
+let count = 0, up: Vec3[] | null = null;
 /** The permanent pieces, read once for the county's roads: neither moves. */
-let fixtures = { graph: null, list: [] };
+let fixtures: { graph: RoadGraph | null; list: Fixture[] } = { graph: null, list: [] };
+type Standing = Piece & { stand: { y: number; rotation: Quat } };
 /** The last course's pieces and how each stands, worked out once: always the same for the same line, roads and ground. */
-let worked = { line: null, graph: null, pieces: [] };
+let worked: { line: CourseLine | null; graph: RoadGraph | null; pieces: Standing[] } = { line: null, graph: null, pieces: [] };
 
-function piecesOf(n, line, physics) {
+function piecesOf(n: number, line: CourseLine, physics: PwPhysics): Standing[] {
   if (worked.line === line && worked.graph === county.graph) return worked.pieces;
-  const under = ([x, y, z], deep) => groundUnder([x, y + ABOVE, z], (from) => physics.ray(from, [0, -1, 0], from[1] - y + deep), isKart);
+  const under = ([x, y, z]: readonly number[], deep: number) => groundUnder([x, y + ABOVE, z], (from) => physics.ray(from, [0, -1, 0], from[1] - y + deep), isKart);
   const pieces = dressingOf(county.graph, county.lanes, line, courseAt(n), fixtures.list, (at) => under(at, DEEP))
     .map((p) => ({ ...p, stand: standOf(p, ([x, z]) => under([x, p.at[1], z], BELOW)) }));
   worked = { line, graph: county.graph, pieces };

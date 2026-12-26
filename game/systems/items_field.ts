@@ -9,6 +9,7 @@ import { RULES } from "../data/items";
 import { RACING } from "./state";
 import { lineOfCourse } from "./race_line";
 import { axesOf } from "./axes";
+import type { Chaser, FieldKart, StandingSack } from "../data/shapes";
 
 export const field = {
   /** The course being raced, counted from 1, and the race's stage (components/road_race.ts); 0 and 0 for no race. */
@@ -23,24 +24,24 @@ export const field = {
    * none), safe (nothing hits it now), row (of sacks, that it took one from and is still at), honks (its Honk is
    * knocking things away), honked (since last tick), own (where the thing it let go of last tick is; or null) }.
    */
-  karts: [],
-  /** The karts, by their place in `karts`, that drove through a sack this tick. */
-  taken: new Set(),
+  karts: [] as FieldKart[],
+  /**  The karts, by their place in `karts`, that drove through a sack this tick. */
+  taken: new Set<number>(),
   /** The row each kart is at now, having taken a sack of it: 0 for none (systems/item_rules.ts, `sharedOut`). */
-  rows: [],
-  /** The karts hit this tick, and those whose trailed item took the hit: systems/being_hit.ts puts them here. */
-  hit: new Set(),
-  blocked: new Set(),
+  rows: [] as number[],
+  /**  The karts hit this tick, and those whose trailed item took the hit: systems/being_hit.ts puts them here. */
+  hit: new Set<number>(),
+  blocked: new Set<number>(),
   /** The karts a pie is passing over this tick. */
-  splatted: new Set(),
+  splatted: new Set<number>(),
   /** What is after each kart that something is after, by the kart's place in `karts`: { kind, in (seconds until it arrives) }, the soonest of several. */
-  chasers: new Map(),
+  chasers: new Map<number, Chaser>(),
   /** How many sacks there are, how many of them are taken, and how many loose items, for the race's card. */
   sacks: 0,
   empty: 0,
   loose: 0,
   /** The sacks there for the taking: { d (metres along the course's line), lane (metres right of it) }, for the rivals. */
-  standing: [],
+  standing: [] as StandingSack[],
 };
 
 /** The stages of a race on the road_race card: gathering on its grid, then racing, then its results. */
@@ -48,9 +49,9 @@ export const GATHER = 1, RACE = 2;
 
 /** What tells a kart from the ground and from a wall: every kart has a top speed, and a card that isn't there reads 0. */
 const topSpeed = pw.field("kart", "topSpeed");
-export const isKart = (o) => o !== null && o.get(topSpeed) > 0;
+export const isKart = (o: PwObject | null) =>  o !== null && o.get(topSpeed) > 0;
 
-const fieldsOf = (component, names) => Object.fromEntries(names.map((n) => [n, component.property(n)]));
+const fieldsOf = (component: PwComponent, names: string[]): Record<string, PwField> => Object.fromEntries(names.map((n) => [n, component.property(n)]));
 const r = fieldsOf(pw.component("road_race"), ["course", "stage", "clock"]);
 const k = fieldsOf(pw.component("kart"), ["course", "phase", "clock", "startDelay", "finished", "progress", "place", "human", "racer"]);
 const safe = pw.field("kart_items", "safe");

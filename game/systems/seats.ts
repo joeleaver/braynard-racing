@@ -28,7 +28,7 @@ const player = pw.field("controls", "player");
 const stick = pw.action("drive", "stick");
 const callouts = RACERS.map((r) => pw.sound(`${r.name} pick`));
 // The line each seat's last pick is saying, so picking again stops it rather than talking over it.
-const saying = new Map();
+const saying = new Map<number, PwPlaying>();
 
 pw.registerSystem("seats", { includeComponents: ["seat", "controls"], events: ["enter", "leave", "pick", "ready", "rename"] }, ({ objects, events }) => {
   seats.clear();

@@ -4,6 +4,7 @@
 import { COURSES, courseAt, lapOf, problemWith } from "../data/courses";
 import { county } from "./map_roads";
 import { courseLine, trackLine } from "./course_line";
+import type { Course, CourseLine } from "../data/shapes";
 
 const K = pw.component("kart");
 const courseOf = K.property("course");
@@ -14,8 +15,8 @@ const position = pw.vec3("transform", "position");
 /** How far a rival may be sent from a track's centre line, and the metre it is kept inside the edge. */
 const TRACK_HALF = 5.5;
 
-const tracks = new Map();
-function lineOfTrack(curve) {
+const tracks = new Map<string, CourseLine>();
+function lineOfTrack(curve: PwCurve): CourseLine {
   // A curve is known by its length and where it starts: objects carry no id that lasts past a tick.
   const start = curve.at(0);
   const key = `${curve.length}:${start.join(":")}`;
@@ -24,17 +25,17 @@ function lineOfTrack(curve) {
   return line;
 }
 
-const courses = new Map();
-let builtFrom = null;
+const courses = new Map<number, CourseLine | null>();
+let builtFrom: string | null = null;
 /** The line of course `n` over the county's roads as they are now; null when it can't be raced on them, which is said once in the Console. */
-export function lineOfCourse(n) {
+export function lineOfCourse(n: number): CourseLine | null {
   if (builtFrom !== county.key) {
     courses.clear();
     builtFrom = county.key;
   }
   if (!courses.has(n)) {
     const c = COURSES[n - 1];
-    let line = null;
+    let line: CourseLine | null = null;
     // A scene without roads has no courses, and nothing wrong with them.
     if (c !== undefined && county.graph.nodes.length > 0) {
       line = courseLine(county.graph, county.lanes, c.via, c.closed);
@@ -49,12 +50,15 @@ export function lineOfCourse(n) {
   return courses.get(n);
 }
 
+/** Where a kart is along what it races, as `placeOn` answers it. */
+type Placed = { line: CourseLine; d: number; offset: number; off: number; start: number; lap: number; course: Course | null };
+
 /**
  * Where a kart is along what it races, or null with nothing to race along: { line, d (metres along), offset
  * (metres right of the line), off (metres from it), start (where the race starts along it), lap (metres in one
  * lap), course (its data, null on a track) }. `at` is where the kart is, for a caller that has read it already.
  */
-export function placeOn(kart, at = kart.get(position)) {
+export function placeOn(kart: PwObject, at: readonly number[] = kart.get(position)): Placed | null {
   const n = kart.get(courseOf);
   if (n > 0) {
     const line = lineOfCourse(n);

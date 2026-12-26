@@ -16,23 +16,27 @@
 // Runs in `react`, after the race rules have moved the race on this tick.
 import { race, seats, host, ROAM } from "./state";
 import { put } from "./put";
+import type { Settings } from "../data/save";
 import { STATIONS, RADIO_BUS, GAP, CARD_FOR, soundOf, songAt, stationAt, volumeStep } from "../data/radio";
 
 const S = pw.component("seat");
 const f = Object.fromEntries(["radioStation", "radioSong", "radioTuned", "radioShow", "radioHeld", "menuOpen", "devOpen", "raceCourse"].map((n) => [n, S.property(n)]));
 const player = pw.field("controls", "player");
 /** The four presses, each with its bit in radioHeld. */
-const PRESSES = [["stationNext", 1], ["stationBack", 2], ["radioUp", 4], ["radioDown", 8]].map(([n, bit]) => [pw.action("drive", n), bit]);
+const PRESSES = ([["stationNext", 1], ["stationBack", 2], ["radioUp", 4], ["radioDown", 8]] satisfies [string, number][]).map(([n, bit]): [press: PwAction, bit: number] => [pw.action("drive", n), bit]);
 const sounds = STATIONS.map((s) => s.songs.map(([title]) => pw.sound(soundOf(title))));
 
+type OnAir = { played: number; song: number; left: number };
 /** Each station on the air: how many songs it has started, the one it started last, and the seconds until the next. */
-let air = null;
+let air: OnAir[] | null = null;
 /** Seconds from tuning everybody in to the first songs. */
 const SETTLE = 0.25;
 /** Seconds in a tick of real time. The pause menu freezes game time but not the music, so the stations count ticks. */
 let tick = 0;
 
-const radioOf = (n) => pw.save(n).get("radio", {});
+/** What a save keeps of the radio (data/save.ts). */
+type Kept = { station?: string; played?: Record<string, number> };
+const radioOf = (n: number) => pw.save(n).get<Kept>("radio", {});
 
 /** Start each station whose song and gap are over, and keep the count in the host's save. */
 function playOn() {
@@ -54,12 +58,12 @@ function playOn() {
 }
 
 /** The song a station is on, or between songs the one coming up. */
-const songOn = (i) => (air[i].left > GAP ? air[i].song : songAt(i, air[i].played));
+const songOn = (i: number) => (air[i].left > GAP ? air[i].song : songAt(i, air[i].played));
 
 /** Change the player's radio volume by one press, where the Settings tab keeps it. */
-function changeVolume(n, by) {
+function changeVolume(n: number, by: number) {
   const save = pw.save(n);
-  const settings = save.get("settings", {});
+  const settings = save.get<Partial<Settings>>("settings", {});
   const audio = settings.audio ?? {};
   const v = volumeStep(audio[RADIO_BUS] ?? 1, by);
   pw.volume.set(n, { [RADIO_BUS]: v });

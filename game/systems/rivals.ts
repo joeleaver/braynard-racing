@@ -22,6 +22,7 @@ import { field } from "./items_field";
 import { handsOf, laneForSack } from "./item_rules";
 import { hazards } from "./hazards";
 import { laneClear, metresTo } from "./hazard_rules";
+import type { CourseLine, Vec2 } from "../data/shapes";
 
 const K = pw.component("kart");
 const V = pw.component("rival");
@@ -38,8 +39,8 @@ const splat = pw.field("kart_items", "splat");
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
 
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const flat = (d) => {
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const flat = (d: readonly number[]): Vec2 => {
   const n = Math.hypot(d[0], d[2]) || 1;
   return [d[0] / n, d[2] / n];
 };
@@ -49,7 +50,7 @@ const flat = (d) => {
 const STEP = 2;
 
 /** How far the road turns, signed, over the first `metres` of `bends`. */
-function turnedOver(bends, metres) {
+function turnedOver(bends: number[], metres: number): number {
   let turned = 0;
   const n = Math.floor(metres / STEP);
   for (let i = 0; i < n; i++) turned += bends[i];
@@ -57,7 +58,7 @@ function turnedOver(bends, metres) {
 }
 
 /** How far the line turns, signed, over `metres` from `d`, looked at every `step` metres. */
-function turnedFrom(line, d, metres, step) {
+function turnedFrom(line: CourseLine, d: number, metres: number, step: number): number {
   let heading = line.headingAt(d);
   let turned = 0;
   for (let s = step; s <= metres; s += step) {
@@ -72,7 +73,7 @@ function turnedFrom(line, d, metres, step) {
  * The fastest a kart may go now to carry every bend in the first `metres` of `bends`, by its `grip` and braking at
  * `brakeRate` for the ones further on.
  */
-function carriedOver(bends, metres, grip, brakeRate) {
+function carriedOver(bends: number[], metres: number, grip: number, brakeRate: number): number {
   let least = Infinity;
   const n = Math.floor(metres / STEP);
   for (let i = 0; i < n; i++) {
@@ -89,7 +90,7 @@ function carriedOver(bends, metres, grip, brakeRate) {
  * starts where the road first bends tighter than a 50 m circle and runs while it keeps bending that way;
  * 8 m of straighter road, or a bend the other way, ends it.
  */
-function cornerOf(bends) {
+function cornerOf(bends: number[]): { turned: number; ends: number } {
   let turned = 0;
   let ends = 0;
   let way = 0;
@@ -111,7 +112,7 @@ function cornerOf(bends) {
 }
 
 /** How far the road turns against `way` over the first `metres` of `bends`: a bend the other way coming. */
-function against(bends, metres, way) {
+function against(bends: number[], metres: number, way: number): number {
   let turned = 0;
   const n = Math.floor(metres / STEP);
   for (let i = 0; i < n; i++) {
@@ -144,9 +145,9 @@ const EASE = 0.15;
  * speed it may carry from here (braking at `brakeRate` to stop 2 m short of the line, or to a crawl over a
  * stop or give-way line), and whether a red light holds it there (so it isn't "stuck").
  */
-function lineAhead(at, forward, speed, brakeRate) {
+function lineAhead(at: readonly number[], forward: readonly number[], speed: number, brakeRate: number): { cap: number; held: boolean } | null {
   const reach = 20 + (speed * speed) / (2 * Math.max(brakeRate, 1));
-  let best = null;
+  let best: { cap: number; held: boolean } | null = null;
   for (const s of stopLines) {
     if (s.rule === "priority" || s.rule === "") continue;
     // The line runs from the road's middle to its incoming edge, on the right of traffic coming in (Braynard

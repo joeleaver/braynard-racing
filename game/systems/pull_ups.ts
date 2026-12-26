@@ -9,6 +9,7 @@ import { drivenKart } from "./players";
 import { put } from "./put";
 import { recordOn } from "../data/save";
 import { courseAt, courseNumber } from "../data/courses";
+import type { Vec3 } from "../data/shapes";
 
 /** Below this speed a kart counts as stopped, in metres a second. */
 const STOPPED = 1;
@@ -24,9 +25,10 @@ const pCourse = P.text("course");
 const pRadius = P.property("radius");
 const position = pw.vec3("transform", "position");
 // This tick's places, for the seats below.
-const places = [];
+type PullUp = { name: string; kind: number; radius: number; course: number; at: Vec3 };
+const places: PullUp[] = [];
 /** Start areas already reported for naming a course there isn't (data/courses.ts). */
-const unknown = new Set();
+const unknown = new Set<string>();
 
 pw.registerSystem("pull-up places", { includeComponents: ["pull_up"] }, ({ objects }) => {
   places.length = 0;
@@ -59,7 +61,7 @@ pw.registerSystem("pull-ups", { includeComponents: ["seat", "controls"], events:
     }
     // The nearest place whose radius the kart is inside.
     const at = kart.get(position);
-    let near = null;
+    let near: PullUp | null = null;
     let best = Infinity;
     for (const p of places) {
       const d = Math.hypot(at[0] - p.at[0], at[2] - p.at[2]);

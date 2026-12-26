@@ -19,7 +19,11 @@ const GATE_SETTLE = 0.6;
 const S = pw.component("seat");
 const f = Object.fromEntries(["gateDone", "gateClock", "menuOpen", "menuPage", "menuHeld", "menuSub", "tabHeld", "froze", "scaleBefore", "alone", "placed", "devOpen", "placeOpen", "placeDone"].map((n) => [n, S.property(n)]));
 const player = pw.field("controls", "player");
-const a = Object.fromEntries(["menu", "map", "stick", "gas", "brake", "drift", "rise", "sink"].map((n) => [n, pw.action("drive", n)]));
+// Written out, so that each is known by its own kind: a stick, an axis or a button.
+const a = {
+  menu: pw.action("drive", "menu"), map: pw.action("drive", "map"), stick: pw.action("drive", "stick"), gas: pw.action("drive", "gas"),
+  brake: pw.action("drive", "brake"), drift: pw.action("drive", "drift"), rise: pw.action("drive", "rise"), sink: pw.action("drive", "sink"),
+};
 /** The tabs, in order (screens/pause.ts draws them): 0 Journal, 1 Map, 2 Scrapbook, 3 Racers, 4 Garage, 5 Friends, 6 Settings, 7 Help, 8 Quit. */
 export const TABS = 9;
 const QUIT = 8;

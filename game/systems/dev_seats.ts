@@ -59,7 +59,11 @@ const SPAWNABLE = (() => {
   return { text, more: names.length - fit };
 })();
 const player = pw.field("controls", "player");
-const a = Object.fromEntries(["dev", "stick", "look", "mouse", "rise", "sink", "drift"].map((n) => [n, pw.action("drive", n)]));
+// Written out, so that each is known by its own kind: a stick, a delta or a button.
+const a = {
+  dev: pw.action("drive", "dev"), stick: pw.action("drive", "stick"), look: pw.action("drive", "look"), mouse: pw.action("drive", "mouse"),
+  rise: pw.action("drive", "rise"), sink: pw.action("drive", "sink"), drift: pw.action("drive", "drift"),
+};
 
 pw.registerSystem("dev seats", { includeComponents: ["seat", "controls"], events: ["dev"] }, ({ objects, events }) => {
   for (const seat of objects) {

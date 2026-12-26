@@ -78,7 +78,7 @@ const pinKind = pw.field("map_pin", "kind");
 const pinLabel = pw.text("map_pin", "label");
 const pinAlways = pw.field("map_pin", "always");
 const pinFound = pw.field("map_pin", "found");
-type Pin = { name: string | null; kind: number; x: number; z: number; found: number };
+type Pin = { name: string; kind: number; x: number; z: number; found: number };
 /** This tick's pins: { name, kind, x, z, found }. Rebuilt every tick from the pins in the world. */
 let pins: Pin[] = [];
 
@@ -162,7 +162,7 @@ pw.registerSystem("map", { includeComponents: ["map_view", "seat", "controls"], 
   for (const me of objects) {
     const seat = me.get(player);
     if (me.get(f.on) !== 1) continue;
-    const mark = (x: number, z: number, name: string | null) => { me.set(f.wpOn, 1); me.set(f.wpX, x); me.set(f.wpZ, z); me.set(t.wpName, name); };
+    const mark = (x: number, z: number, name: string) => { me.set(f.wpOn, 1); me.set(f.wpX, x); me.set(f.wpZ, z); me.set(t.wpName, name); };
     const clear = () => { me.set(f.wpOn, 0); me.set(f.turn, 0); me.set(t.wpName, ""); me.set(t.route, ""); me.set(t.near, ""); routes.delete(seat); };
     const show = (on: boolean) => {
       me.set(f.open, on ? 1 : 0);

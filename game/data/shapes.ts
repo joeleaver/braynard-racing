@@ -88,7 +88,7 @@ export type KartStands = { at: Vec3; forward: Vec3; right: Vec3; up: Vec3 };
 /** A kart as a race's items see it, for one tick. Each part is told of in systems/items_field.ts. */
 export type FieldKart = KartStands & {
   on: boolean;
-  velocity: readonly number[] | null;
+  velocity: PwObject["rigidBody"]["velocity"];
   course: number;
   along: number;
   d: number;

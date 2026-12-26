@@ -49,6 +49,8 @@ function apply(what: string, values: object, set: () => void) {
     console.log(`settings: ${what} ${JSON.stringify(values)} not taken: ${e}`);
   }
 }
+/** The engine's quality presets, looked up by whatever name the screen said. */
+const presets = (): Readonly<Record<string, PwQualityValues>> => pw.quality.presets;
 const applyVolume = (n: number, values: Record<string, number>) => apply("volume", values, () => pw.volume.set(n, values));
 const applyQuality = (n: number, values: Partial<PwQualityValues>) => apply("quality", values, () => pw.quality.set(n, values));
 
@@ -81,8 +83,8 @@ pw.registerSystem("settings", { includeComponents: ["seat", "controls"], events:
         const v = Math.round(Math.max(0, Math.min(1, e.n)) * 100) / 100;
         applyVolume(n, { [e.key]: v });
         settings.audio = { ...settings.audio, [e.key]: v };
-      } else if (e.what === "preset" && pw.quality.presets[e.key] !== undefined) {
-        const values = { ...pw.quality.presets[e.key], ...(settings.graphics.renderScale !== undefined ? { renderScale: settings.graphics.renderScale } : {}) };
+      } else if (e.what === "preset" && presets()[e.key] !== undefined) {
+        const values = { ...presets()[e.key], ...(settings.graphics.renderScale !== undefined ? { renderScale: settings.graphics.renderScale } : {}) };
         applyQuality(n, values);
         settings.graphics = { ...values, preset: e.key };
       } else if (e.what === "scale") {

@@ -42,7 +42,7 @@ SIGNS = {
     "eggs": dict(by="hettie", on="pallet", paint=WHITE, lines=[("EGGS", 2), "Hettie says", ("ask first", 1.05)], margin=.02),
     "honey": dict(by="bees", on="planks", coat="#e9b430", worn=.4, paint=BLACK, lines=["HONEY"], art="bee", area=(.0, .12, .68, .88)),
     "punkins": dict(by="punkin", on="ply", coat="#f0e4c8", worn=.35, paint="#d4611a", lines=["PUNKINS"], art="punkin", area=(0, 0, 1, .55), shrink=.25),
-    "free_manure": dict(by="muck", on="planks", paint="#4a2a12", lines=[("FREE MANURE", .9), "U HAUL"]),
+    "free_manure": dict(by="muck", on="planks", paint="#4a2a12", lines=[("FREE MANURE", .9), "YOU LOAD"]),
     "missed_cron": dict(by="cron", on="ply", coat="#3f7d78", worn=.35, paint="#f5d04a", lines=["TURN BACK", ("YOU MISSED", .85), "THE CRON"], shrink=.12),
     "no_trespassing": dict(by="keepout", on="long", coat="#efe6d0", worn=.4, paint=RED, lines=["NO TRESPASSING"], area=(0, 0, 1, .55),
                            under=dict(font="gaegu", weight=.05, paint=BLACK, lines=["THIS MEANS YOU MAX"], area=(.12, .5, .95, 1), jitter=1.6)),

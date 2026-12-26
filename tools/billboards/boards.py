@@ -15,7 +15,7 @@ from .hand_signs import bitten
 
 LILITA = os.path.join(ROOT, "art/fonts/lilita-one/LilitaOne-Regular.ttf")
 # Shapes: metres wide and tall, and pixels to a metre.
-SHAPES = {"wide": (12.0, 4.0, 84), "tall": (5.0, 8.0, 78)}
+SHAPES = {"wide": (12.0, 4.0, 84), "tall": (5.0, 8.0, 78), "barn": (10.0, 5.0, 84)}
 # Only approved pictures go on a board (Joe, 2026-12-25): the DJs' approved concepts, and the racers as they are in the game.
 RACERS = "art/billboards/racers/"
 MABEL, MAX, SCRAPS, MAJOR, DUVET, HETTIE = (f"{RACERS}{who}.png" for who in ("mabel", "max", "scraps", "the_major", "duvet", "hettie"))
@@ -55,6 +55,13 @@ BOARDS = {
                          words=[("K-CORN 98.7", .34, "#f7cf4c"), ("TWO SPEEDS:", .18, CREAM), ("SLOW AND STOPPED", .18, CREAM)], at=(.025, .06, .535, .94)),
     "hay_when": dict(shape="wide", ground=("#ead9a8", "#d8bf80"), rays=.0, scene=("art/concepts/dj-old-gus.png", (.12, .0, .92, .62), "left", .40),
                      words=[("HAY 1050", .40, "#2f5a3c"), ("HE REMEMBERS WHEN", .20, INK)], at=(.475, .08, .98, .92)),
+    # And its third.
+    "bpm_sunrise": dict(shape="wide", ground=("#0f6f78", "#1fa39a"), rays=.10, scene=("art/concepts/dj-strut.png", (.12, .04, .92, .66), "left", .42),
+                        words=[("BPM 104.1", .40, "#ffd23c"), ("STILL UP AT SUNRISE", .19, CREAM)], at=(.505, .08, .98, .92)),
+    "kcorn_there": dict(shape="tall", ground=("#f7cf4c", "#e9a51e"), rays=.0, scene=("art/concepts/dj-easy-earl.png", (.06, 0, .94, .80), "foot", .60),
+                        words=[("K-CORN 98.7", .12, "#8c1f16"), ("HE'LL GET THERE", .085, INK)], at=(.05, .02, .95, .38)),
+    "hay_mono": dict(shape="tall", ground=("#2f5a3c", "#4c7d4d"), rays=.0, scene=("art/concepts/dj-old-gus.png", (.08, 0, .92, .76), "foot", .60),
+                     words=[("HAY 1050", .13, "#f3dfa6"), ("NOW IN MONO", .10, CREAM)], at=(.05, .02, .95, .38)),
     "duvet": dict(shape="wide", ground=("#b9a6dc", "#e3d8f3"), rays=.0, figures=[(DUVET, .80, 1.30, 1.24)],
                   words=[("DUVET'S BEDS", .33, "#4b2f7f"), ("SLEPT IN. A LOT.", .22, INK)], at=(.03, .08, .60, .92)),
     "hettie": dict(shape="wide", ground=("#f2c230", "#f7db72"), rays=.08, figures=[(HETTIE, .20, 1.34, 1.28)],
@@ -72,6 +79,13 @@ BOARDS = {
                           words=[("YOU MISSED", .34, CREAM), ("THE TURNIP", .34, "#ffd95a")], at=(.03, .08, .74, .92)),
     "your_ad": dict(shape="wide", ground=("#efe9dc", "#e2d9c5"), rays=.0,
                     words=[("YOUR AD HERE.", .36, INK), ("PLEASE. ANYONE.", .22, "#a3231c")], at=(.05, .08, .95, .92)),
+}
+
+# Adverts painted straight on a barn's side, years ago: where the paint has gone, bare grey boards show, whatever colour the
+# rest of the barn is (red ones looked like blood). Not on the sheet (make.py) until there is a barn to paint.
+BARNS = {
+    "drink_milk": dict(shape="barn", ground=("#23486b", "#23486b"), rays=.0, figures=[(MABEL, .80, 1.74, 1.64)], worn=.13,
+                       words=[("DRINK MILK", .36, CREAM), ("MABEL INSISTS", .24, "#f2c94c")], at=(.035, .10, .575, .90)),
 }
 
 
@@ -175,8 +189,26 @@ def weather(img, seed, px):
     return a
 
 
+def flaked(img, seed, px, worn):
+    """Old paint on upright boards: sun-faded, gone in long flakes, most along the boards' edges and near the ground."""
+    rng = np.random.default_rng(seed)
+    h, w = img.shape[:2]
+    board = .24 * px
+    across = np.arange(w) / board
+    edge = np.abs(across % 1 - .5) * 2    # 1 at a joint, 0 in a board's middle
+    each = rng.normal(0, .35, int(across[-1]) + 1)[across.astype(int)]    # some boards took the paint better
+    lie = noise(rng, h, w, .45 * px, .045 * px) + .6 * noise(rng, h, w, .12 * px, .02 * px)
+    lie = lie / lie.std() + each + 1.3 * edge ** 6 + .8 * (np.linspace(0, 1, h)[:, None] ** 3)
+    gone = lie > np.quantile(lie, 1 - worn)
+    grey = img[..., :3].mean(-1, keepdims=True)
+    img[..., :3] = (img[..., :3] * .72 + grey * .28) * .90 + 14
+    bare = np.array((166, 156, 140), np.float32) * (1 + .10 * noise(rng, h, w, .5 * px, .008 * px) - .45 * (edge > .92))[..., None]
+    img[..., :3] = np.where(gone[..., None], bare, img[..., :3] * (1 - .22 * (edge > .92))[None, :, None])
+    return img
+
+
 def paint(name):
-    spec = BOARDS[name]
+    spec = BOARDS.get(name) or BARNS[name]
     W, H, px = SHAPES[spec["shape"]]
     size = (round(W * px) * 2, round(H * px) * 2)
     board = ground(size, spec["ground"], spec["rays"], (.75 if spec.get("scene", (0, 0, ""))[2] == "right" else .3, .6))
@@ -196,4 +228,6 @@ def paint(name):
         a[..., 3] = left * 255
     else:
         a[..., 3] = 255
+    if "worn" in spec:
+        a = flaked(a, seed_of(name), px, spec["worn"])
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA")

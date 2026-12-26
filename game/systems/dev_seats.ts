@@ -38,7 +38,7 @@ const f = Object.fromEntries(["devOpen", "devPage", "devHeld", "devOk", "fly", "
 const devList = S.text("devList");
 
 /** A string's length in UTF-8 bytes, as a text field counts it. */
-const bytes = (s: string) => [...s].reduce((n, ch) => { const c = ch.codePointAt(0); return n + (c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4); }, 0);
+const bytes = (s: string) => [...s].reduce((n, ch) => { const c = ch.codePointAt(0) ?? 0; return n + (c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4); }, 0);
 
 /**
  * The project's blueprints by name, as many as fit in a seat's text (256 bytes), for the Spawn page;

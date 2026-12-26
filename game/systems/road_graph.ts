@@ -52,7 +52,7 @@ function boxOf(line: Vec3[]) {
 }
 
 /** A place on a road while the graph is made: how far along its list, where, and its node once it has one. */
-type Sample = { s: number; at: Vec3; id?: number };
+type Sample = { s: number; at: Vec3; id: number };
 
 /**
  * The graph of `roads`, each { points: [[x, y, z], ...], width, speed }:
@@ -89,27 +89,28 @@ export function buildGraph(roads: Road[]): RoadGraph {
     for (const s of [0, r.points.length - 1]) {
       const p = r.points[s];
       let best: { d: number; s: number; j: number } | null = null;
-      roads.forEach((o, j) => {
-        if (j === i) return;
+      for (let j = 0; j < roads.length; j++) {
+        const o = roads[j];
+        if (j === i) continue;
         const reach = r.width / 2 + o.width / 2 + REACH;
-        if (crossings[i].some(([q, other]) => other === j && flat(p, q) < reach)) return;
+        if (crossings[i].some(([q, other]) => other === j && flat(p, q) < reach)) continue;
         const near = nearestOn(o.points, p);
         if (near !== null && near.d < reach && (best === null || near.d < best.d)) best = { d: near.d, s: near.s, j };
-      });
+      }
       if (best !== null) meets.push([i, s, best.j, best.s]);
     }
   });
 
   // Each road's samples, with one added wherever another road meets it between two.
   const g: RoadGraph = { nodes: [], next: [], roadOf: [], placeOf: [], roads: [] };
-  const lists: Sample[][] = roads.map((r) => r.points.map((at, s) => ({ s, at })));
+  const lists: Sample[][] = roads.map((r) => r.points.map((at, s) => ({ s, at, id: -1 })));
   const sampleAt = (r: number, s: number) => {
     const list = lists[r], line = roads[r].points;
     const k = Math.min(line.length - 2, Math.floor(s));
     const at = mix(line[k], line[k + 1], s - k);
     const near = list.find((q) => Math.abs(q.s - s) <= 1 && flat(q.at, at) < ON_IT);
     if (near !== undefined) return near;
-    const made: Sample = { s, at };
+    const made: Sample = { s, at, id: -1 };
     list.push(made);
     return made;
   };
@@ -160,7 +161,8 @@ export function waysTo(g: RoadGraph, to: number): (number | null)[] {
   const swap = (a: number, b: number) => { const t = heap[a]; heap[a] = heap[b]; heap[b] = t; };
   while (heap.length > 0) {
     const [t, u] = heap[0];
-    const last = heap.pop();
+    const last = heap[heap.length - 1];
+    heap.pop();
     if (heap.length > 0) {
       heap[0] = last;
       for (let i = 0; ;) {

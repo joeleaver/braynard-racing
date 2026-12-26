@@ -222,7 +222,7 @@ export function courseLine(g: RoadGraph, lanes: Lane[], via: Vec3[], closed = fa
   for (let i = 1; i < stops.length; i++) {
     const hop = waysTo(g, stops[i]);
     if (hop[stops[i - 1]] === null) return null;
-    for (let u = hop[stops[i - 1]]; u !== -1; u = hop[u]) ids.push(u);
+    for (let u = hop[stops[i - 1]]; u !== null && u !== -1; u = hop[u]) ids.push(u);
   }
   if (closed) ids.pop();
 
@@ -237,7 +237,8 @@ export function courseLine(g: RoadGraph, lanes: Lane[], via: Vec3[], closed = fa
   if (runs.length === 0) return null;
   // A loop that starts part way along a road ends on the same road: one run, not two.
   if (closed && runs.length > 1 && runs[0].road === runs[runs.length - 1].road) {
-    const last = runs.pop();
+    const last = runs[runs.length - 1];
+    runs.pop();
     runs[0].points = [...last.points, ...runs[0].points];
   }
   // A course round one closed road has no corner where it comes back to its start: the road runs on.

@@ -9,10 +9,11 @@ import { lineOfCourse } from "./race_line";
 import { dressingOf, facing, groundUnder, roomFor, standOf } from "./course_dressing";
 import { courseAt } from "../data/courses";
 import { axesOf } from "./axes";
+import { put } from "./put";
 import type { CourseLine, Fixture, Piece, Quat, RoadGraph, Vec3 } from "../data/shapes";
 
 const R = pw.component("road_race");
-const [courseOf, stage] = ["course", "stage"].map((n) => R.property(n));
+const [courseOf, stage, own] = ["course", "stage", "own"].map((n) => R.property(n));
 
 const PIECES = { closed: "Road closed", left: "Race arrows: left", right: "Race arrows: right", finish: "Race arch: finish",
   barrier: "Race barrier", kerb: "Race kerb", board100: "Braking board: 100", board50: "Braking board: 50",
@@ -30,7 +31,12 @@ const isKart = (o: PwObject | null) => o !== null && o.get(topSpeed) > 0;
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
 const F = pw.component("race_fixture");
-const [fills, across, along] = ["fills", "across", "along"].map((n) => F.property(n));
+const [across, along] = ["across", "along"].map((n) => F.property(n));
+// A word, which reads 0 as a number.
+const fills = pw.choice("race_fixture", "fills");
+
+/** The kinds of permanent piece that keep a slot to themselves. */
+const SLOTS = new Set<string | undefined>(["barrier", "kerb", "board", "arch"]);
 
 /** The course whose pieces should be standing; 0 for none. */
 let standing = 0;
@@ -38,8 +44,8 @@ let standing = 0;
 let karts: Vec3[] = [];
 /** How many pieces stand this tick, and where: null when there are as many as the last course worked out has, and nobody needs to know. */
 let count = 0, up: Vec3[] | null = null;
-/** The permanent pieces, read once for the county's roads: neither moves. */
-let fixtures: { graph: RoadGraph | null; list: Fixture[] } = { graph: null, list: [] };
+/** The permanent pieces, read once for the county's roads: neither moves. `own` is how many keep a slot to themselves. */
+let fixtures: { graph: RoadGraph | null; list: Fixture[]; own: number } = { graph: null, list: [], own: 0 };
 type Standing = Piece & { stand: { y: number; rotation: Quat } };
 /** The last course's pieces and how each stands, worked out once: always the same for the same line, roads and ground. */
 let worked: { line: CourseLine | null; graph: RoadGraph | null; pieces: Standing[] } = { line: null, graph: null, pieces: [] };
@@ -55,13 +61,11 @@ function piecesOf(n: number, line: CourseLine, physics: PwPhysics): Standing[] {
 
 pw.registerSystem("race fixtures", { includeComponents: ["race_fixture"] }, ({ objects }) => {
   if (fixtures.graph === county.graph) return;
-  fixtures = {
-    graph: county.graph,
-    list: [...objects].map((o) => {
-      const nose = axesOf(o.get(rotation)).forward;
-      return { fills: o.get(fills), at: o.get(position), heading: facing([nose[0], nose[2]]), half: [o.get(across) / 2, o.get(along) / 2] };
-    }),
-  };
+  const list = [...objects].map((o): Fixture => {
+    const nose = axesOf(o.get(rotation)).forward;
+    return { fills: o.get(fills) ?? "nothing", at: o.get(position), heading: facing([nose[0], nose[2]]), half: [o.get(across) / 2, o.get(along) / 2] };
+  });
+  fixtures = { graph: county.graph, list, own: list.filter((f) => SLOTS.has(f.fills)).length };
 });
 
 pw.registerSystem("race dressing karts", { includeComponents: ["kart"] }, ({ objects }) => {
@@ -77,6 +81,7 @@ pw.registerSystem("race dressing up", { includeComponents: ["race_piece"] }, ({ 
 pw.registerSystem("race dressing", { includeComponents: ["road_race"] }, ({ objects, physics }) => {
   standing = 0;
   for (const o of objects) {
+    put(o, own, fixtures.own);
     const n = o.get(stage) > 0 ? o.get(courseOf) : 0;
     const line = n > 0 ? lineOfCourse(n) : null;
     if (line === null) continue;

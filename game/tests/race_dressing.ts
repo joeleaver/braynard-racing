@@ -13,6 +13,8 @@ function pullIn(game, place) {
   game.say(1, "dev", { what: "goto", place });
   game.run(90);
 }
+/** How many of the track's own pieces are known for what they are. */
+const own = (game) => game.object("Race").get("road_race", "own");
 const say = (game, what) => { game.say(1, "race", { what }); game.run(12); };
 
 test("open roads are dressed all along for a race, and left as they were", (game) => {
@@ -33,6 +35,9 @@ test("open roads are dressed all along for a race, and left as they were", (game
 test("a track with its own walls and kerbs is only dressed where it has none, and its own stay", (game) => {
   pullIn(game, "The Barnyard Loop start");
   expect(pieces(game)).toBe(0);
+  // Its walls and kerbs each keep their whole corner. Read wrongly they'd keep none, and no piece less would show it:
+  // where the track's own stand end to end there is no room for another anyway.
+  expect(own(game)).toBeGreaterThan(0);
   const arch = game.object("Fixture: start and finish arch").position;
   say(game, "start");
   // 3 closed roads, and 17 barriers, 6 kerbs and 2 braking boards where the track has none of its own, and the mud's and the hoist's warning signs.

@@ -39,9 +39,9 @@ type Kept = { station?: string; played?: Record<string, number> };
 const radioOf = (n: number) => pw.save(n).get<Kept>("radio", {});
 
 /** Start each station whose song and gap are over, and keep the count in the host's save. */
-function playOn() {
+function playOn(stations: OnAir[]) {
   let started = false;
-  air.forEach((on, i) => {
+  stations.forEach((on, i) => {
     on.left -= tick;
     if (on.left > 0) return;
     on.song = songAt(i, on.played);
@@ -52,13 +52,13 @@ function playOn() {
   });
   const keeper = host();
   if (started && keeper !== 0) {
-    const played = Object.fromEntries(STATIONS.map((s, i) => [s.id, air[i].played]));
+    const played = Object.fromEntries(STATIONS.map((s, i) => [s.id, stations[i].played]));
     pw.save(keeper).set("radio", { ...radioOf(keeper), played });
   }
 }
 
 /** The song a station is on, or between songs the one coming up. */
-const songOn = (i: number) => (air[i].left > GAP ? air[i].song : songAt(i, air[i].played));
+const songOn = (on: OnAir, i: number) => (on.left > GAP ? on.song : songAt(i, on.played));
 
 /** Change the player's radio volume by one press, where the Settings tab keeps it. */
 function changeVolume(n: number, by: number) {
@@ -118,9 +118,9 @@ pw.registerSystem("radio", { phase: "react", includeComponents: ["seat", "contro
     air = STATIONS.map((s) => ({ played: played[s.id] ?? 0, song: 0, left: SETTLE }));
   }
   if (air === null) return;
-  playOn();
+  playOn(air);
   for (const seat of objects) {
     const at = seat.get(f.radioStation) - 1;
-    put(seat, f.radioSong, at < 0 ? -1 : songOn(at));
+    put(seat, f.radioSong, at < 0 ? -1 : songOn(air[at], at));
   }
 });

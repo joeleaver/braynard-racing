@@ -7,6 +7,7 @@
 import { dev } from "./state";
 import { axesOf, headingOf } from "./axes";
 import { put } from "./put";
+import type { Quat } from "../data/shapes";
 
 const K = pw.component("kart");
 const ask = Object.fromEntries(["steerAsk", "gasAsk", "brakeAsk", "driftAsk", "respawnAsk"].map((n) => [n, K.property(n)]));
@@ -66,12 +67,13 @@ pw.registerSystem("dev hold", { includeComponents: ["kart", "controls", "rigid_b
       const there = dev.kartAt.get(send.beside)?.at;
       if (there === undefined) continue;
       const other = [...objects].find((o) => o.get(player) === send.beside);
-      const q = other === undefined ? [0, 0, 0, 1] : other.get(rotation);
+      const q: Quat = other === undefined ? [0, 0, 0, 1] : other.get(rotation);
       const { right, forward } = axesOf(q);
       const [r, b] = send.offset ?? [4, 0];
       to = [there[0] + right[0] * r - forward[0] * b, there[1], there[2] + right[2] * r - forward[2] * b];
       heading = headingOf(q);
     }
+    if (to === undefined) continue;
     // Onto whatever is under the spot (a free camera's spot is usually in the air).
     const hit = physics.ray([to[0], to[1] + (send.drop ? 0 : 2), to[2]], [0, -1, 0], send.drop ? 500 : 10, { exclude: kart });
     const y = hit !== null ? hit.point[1] : to[1];

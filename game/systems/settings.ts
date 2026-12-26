@@ -42,14 +42,15 @@ function optsOf(settings: Settings): number {
 }
 
 /** Set sound or picture values on this player's machine, without letting a bad value stop the game. */
-function apply(what: "volume" | "quality", n: number, values: Record<string, number> | Partial<PwQualityValues>) {
+function apply(what: string, values: object, set: () => void) {
   try {
-    if (what === "volume") pw.volume.set(n, values);
-    else pw.quality.set(n, values);
+    set();
   } catch (e) {
     console.log(`settings: ${what} ${JSON.stringify(values)} not taken: ${e}`);
   }
 }
+const applyVolume = (n: number, values: Record<string, number>) => apply("volume", values, () => pw.volume.set(n, values));
+const applyQuality = (n: number, values: Partial<PwQualityValues>) => apply("quality", values, () => pw.quality.set(n, values));
 
 pw.registerSystem("settings", { includeComponents: ["seat", "controls"], events: ["setting"] }, ({ objects, events }) => {
   driving.clear();
@@ -65,9 +66,9 @@ pw.registerSystem("settings", { includeComponents: ["seat", "controls"], events:
 
     // Arriving: put the saved sound and picture back, and the options on the seat.
     if (seat.get(f.settingsApplied) === 0) {
-      if (Object.keys(settings.audio).length > 0) apply("volume", n, settings.audio);
+      if (Object.keys(settings.audio).length > 0) applyVolume(n, settings.audio);
       const { preset, ...picture } = settings.graphics;
-      if (Object.keys(picture).length > 0) apply("quality", n, picture);
+      if (Object.keys(picture).length > 0) applyQuality(n, picture);
       seat.set(f.opts, optsOf(settings));
       seat.set(f.settingsApplied, 1);
     }
@@ -78,15 +79,15 @@ pw.registerSystem("settings", { includeComponents: ["seat", "controls"], events:
       if (e.what === "sub") seat.set(f.setSub, Math.max(0, Math.min(4, Math.round(e.n))));
       else if (e.what === "volume" && e.key !== "") {
         const v = Math.round(Math.max(0, Math.min(1, e.n)) * 100) / 100;
-        apply("volume", n, { [e.key]: v });
+        applyVolume(n, { [e.key]: v });
         settings.audio = { ...settings.audio, [e.key]: v };
       } else if (e.what === "preset" && pw.quality.presets[e.key] !== undefined) {
         const values = { ...pw.quality.presets[e.key], ...(settings.graphics.renderScale !== undefined ? { renderScale: settings.graphics.renderScale } : {}) };
-        apply("quality", n, values);
+        applyQuality(n, values);
         settings.graphics = { ...values, preset: e.key };
       } else if (e.what === "scale") {
         const v = Math.round(Math.max(0.25, Math.min(1, e.n)) * 100) / 100;
-        apply("quality", n, { renderScale: v });
+        applyQuality(n, { renderScale: v });
         settings.graphics = { ...settings.graphics, renderScale: v };
       } else if (e.what === "opt" && OPTIONS[e.key] !== undefined) {
         const [bit, part] = OPTIONS[e.key];

@@ -47,7 +47,7 @@ export function lineOfCourse(n: number): CourseLine | null {
     }
     courses.set(n, line);
   }
-  return courses.get(n);
+  return courses.get(n) ?? null;
 }
 
 /** Where a kart is along what it races, as `placeOn` answers it. */

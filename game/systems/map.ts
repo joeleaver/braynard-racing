@@ -106,7 +106,7 @@ const seen = (p: Pin, seat: number) => ((p.found >> (seat - 1)) & 1) === 1;
 const ON_ROAD = 15;
 /** Each seat's ways to its waypoint and its route from where it was, kept until an end moves. Worked out again if missing. */
 const routes = new Map<number, Way>();
-type Way = { key: string; x: number; z: number; hop: (number | null)[]; from: number; route: Route | null; crumbs?: string };
+type Way = { key: string; x: number; z: number; hop: (number | null)[]; from: number; route: Route | null; crumbs: string };
 
 /** The route from `at` to [x, z] for a seat, or null where no road leads. */
 function routeFor(seat: number, at: readonly number[], x: number, z: number): Way | null {
@@ -117,7 +117,7 @@ function routeFor(seat: number, at: readonly number[], x: number, z: number): Wa
   if (r === undefined || r.key !== county.key || r.x !== x || r.z !== z) {
     // The waypoint is a spot on a flat map: the road nearest it from above.
     const to = nearestNode(g, x, null, z);
-    r = { key: county.key, x, z, hop: waysTo(g, to), from: -1, route: null };
+    r = { key: county.key, x, z, hop: waysTo(g, to), from: -1, route: null, crumbs: "" };
     routes.set(seat, r);
   }
   if (r.from !== from) {
@@ -136,14 +136,14 @@ function guide(me: PwObject, seat: number, { at, heading }: Stands): boolean {
   if (straight < ARRIVE) return true;
   me.set(f.bearing, wrap(compass(x - at[0], z - at[2]) - heading));
   const r = routeFor(seat, at, x, z);
-  const route = r === null ? null : r.route;
-  if (route === null) {
+  if (r === null || r.route === null) {
     me.set(f.dist, straight);
     put(me, f.turn, 0);
     put(me, t.route, "");
     put(me, t.near, "");
     return false;
   }
+  const { route } = r;
   const { along, off } = alongRoute(route, at[0], at[2]);
   // Out in the fields, the way back to the road counts too; anywhere on the road's width doesn't.
   me.set(f.dist, route.length - along + Math.max(0, off - ON_ROAD));

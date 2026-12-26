@@ -91,7 +91,7 @@ function turnsOf(g: RoadGraph, ids: number[], line: FlatLine): RouteTurn[] {
 export function routeFrom(g: RoadGraph, hop: (number | null)[], from: number, end: Vec2): Route | null {
   if (hop[from] === null) return null;
   const ids: number[] = [];
-  for (let u = from; u !== -1; u = hop[u]) ids.push(u);
+  for (let u: number | null = from; u !== null && u !== -1; u = hop[u]) ids.push(u);
   // The end can lie just short of the last sample: stop there rather than drive past and come back.
   const [last, before] = [ids[ids.length - 1], ids[ids.length - 2]];
   if (before !== undefined && g.roadOf[last] === g.roadOf[before]) {

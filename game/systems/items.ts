@@ -189,8 +189,9 @@ pw.registerSystem("items", { includeComponents: ["kart", "kart_items", "rigid_bo
     warn(kart, me, chaser);
     let held = kart.get(i.held);
     // The dev menu's item, there at once.
-    if (me.human > 0 && dev.items.has(me.human)) {
-      item = dev.items.get(me.human);
+    const given = me.human > 0 ? dev.items.get(me.human) : undefined;
+    if (given !== undefined) {
+      item = given;
       left = countOf(item);
       reel = 0;
     }

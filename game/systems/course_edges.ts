@@ -87,7 +87,7 @@ export function cornersOf(line: CourseLine): Corner[] {
   const end = () => {
     if (c !== null && Math.abs(c.turn) > LEAST && c.radius < WIDEST) {
       // An even bend is at its tightest all the way round: its apex is the middle of that.
-      const tight = bends.filter(([, bend]) => bend > 0.85 / c.radius);
+      const least = 0.85 / c.radius, tight = bends.filter(([, bend]) => bend > least);
       out.push({ ...c, apex: (tight[0][0] + tight[tight.length - 1][0]) / 2 });
     }
     bends = [];
@@ -129,8 +129,9 @@ function roomBeside(line: CourseLine, ground: GroundAt | null): (side: number, d
     const seen = new Map<number, number>();
     return (side: number, n: number): number => {
       const key = side * (n + 0.5);
-      if (!seen.has(key)) seen.set(key, work(side, n));
-      return seen.get(key);
+      let room = seen.get(key);
+      if (room === undefined) seen.set(key, (room = work(side, n)));
+      return room;
     };
   };
   const read = once((side, n) => {
@@ -294,8 +295,9 @@ function guardedOf(line: CourseLine, drops: Slot[], corners: Slot[]): Slot[] {
   const out: Slot[] = [];
   // To the end of the drop, whatever length is left over.
   const left = drops.map((drop) => ({ ...drop, to: drop.to + BARRIER }));
-  while (left.length > 0) {
+  for (;;) {
     const run = left.pop();
+    if (run === undefined) return out;
     for (const list of [left, corners]) {
       for (let i = 0; i < list.length; i++) {
         const lap = laps.find((l) => meet(run, list[i], l));
@@ -311,7 +313,6 @@ function guardedOf(line: CourseLine, drops: Slot[], corners: Slot[]): Slot[] {
     // All the way round, the last length runs into the first and leaves no gap there.
     else out.push(line.closed ? { ...run, to: Math.min(run.to, run.from + line.length + BARRIER) } : run);
   }
-  return out;
 }
 
 /**

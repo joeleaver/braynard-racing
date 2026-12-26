@@ -103,6 +103,7 @@ const rivalSlots = (course: Course) => [...Array(course.field).keys()].map((i) =
 /** Spawn the rivals on the grid, shuffled: every racer but `racer`, the player's own, as many as the course has room for. */
 function gather(o: PwObject, racer: number, n: number) {
   const course = courseAt(n), line = lineOfCourse(n);
+  if (line === null) return;
   const others = [1, 2, 3, 4, 5, 6, 7, 8].filter((i) => i !== racer);
   for (let i = others.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -221,10 +222,11 @@ pw.registerSystem("road race seats' orders", { includeComponents: ["seat", "cont
   for (const rig of objects) {
     const n = rig.get(player);
     // At a start area, whether its race can start, and if not why (screens/pull_up.ts says it).
-    const offered = players.get(n)?.offered ?? 0;
-    put(rig, s.raceBlocked, offered === 0 || players.get(n).racing > 0 ? 0 : busy ? 1 : lineOfCourse(offered) === null ? 2 : 0);
+    const seat = players.get(n), offered = seat?.offered ?? 0;
+    put(rig, s.raceBlocked, seat === undefined || offered === 0 || seat.racing > 0 ? 0 : busy ? 1 : lineOfCourse(offered) === null ? 2 : 0);
     const o = orders.get(n);
-    const kart = o === undefined ? null : drivenKart(rig);
+    if (o === undefined) continue;
+    const kart = drivenKart(rig);
     if (kart === null) continue;
     if (o.leave) {
       rig.set(s.raceCourse, 0);
@@ -234,7 +236,7 @@ pw.registerSystem("road race seats' orders", { includeComponents: ["seat", "cont
       rig.set(s.menuOpen, 0);
       continue;
     }
-    if (o.join > 0) {
+    if (o.join !== undefined && o.join > 0) {
       // Where they stopped is what their save keeps, until they are back in free roam.
       if (n === host()) {
         const at = kart.get(position);
@@ -246,7 +248,7 @@ pw.registerSystem("road race seats' orders", { includeComponents: ["seat", "cont
       freshCard(n, rig, courseAt(o.join));
     }
     if (o.again) rig.set(s.menuOpen, 0);
-    if (o.slot > 0) freshCard(n, rig, courseAt(o.on));
+    if (o.slot !== undefined && o.on !== undefined && o.slot > 0) freshCard(n, rig, courseAt(o.on));
   }
 });
 
@@ -266,7 +268,8 @@ function release(n: number, kart: PwObject) {
 
 pw.registerSystem("road race karts' orders", { includeComponents: ["kart", "controls"] }, ({ objects }) => {
   if (orders.size === 0 && ready === 0) return;
-  const spots = ready > 0 ? rivalSlots(courseAt(ready)).map((slot) => standAt(lineOfCourse(ready), courseAt(ready), slot).to) : [];
+  const line = ready > 0 ? lineOfCourse(ready) : null;
+  const spots = line !== null ? rivalSlots(courseAt(ready)).map((slot) => standAt(line, courseAt(ready), slot).to) : [];
   for (const kart of objects) {
     const n = kart.get(player);
     if (n === 0) {
@@ -278,9 +281,10 @@ pw.registerSystem("road race karts' orders", { includeComponents: ["kart", "cont
     const o = orders.get(n);
     if (o === undefined || !kart.active) continue;
     if (o.leave) release(n, kart);
-    else if (o.slot > 0) {
+    else if (o.slot !== undefined && o.on !== undefined && o.slot > 0) {
+      const course = lineOfCourse(o.on);
       reset(kart, o.on);
-      dev.sends.set(n, { ...standAt(lineOfCourse(o.on), courseAt(o.on), o.slot), lift: DROP });
+      if (course !== null) dev.sends.set(n, { ...standAt(course, courseAt(o.on), o.slot), lift: DROP });
     } else if (o.results) kart.set(k.phase, RESULTS);
   }
 });

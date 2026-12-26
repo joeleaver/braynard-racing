@@ -25,5 +25,7 @@ pw.defineComponent("road_race", {
   waiting: pw.int(0, { group: "Tally", doc: "Players at a start area who can't start its race now, and are told why." }),
   paid: pw.int(0, { group: "Tally", doc: "Prize money paid in this race, or the last one." }),
   record: pw.float(0, { group: "Tally", unit: "s", doc: "The best time in the save of the last player to finish this race, or the last one." }),
+  // How many permanent pieces the race dressing knows for what they are (systems/race_dressing.ts), race or none.
+  own: pw.int(0, { group: "Tally", doc: "The track's own walls, kerbs, boards and arches, whose places the race-day pieces leave to them." }),
   rival1: rival(), rival2: rival(), rival3: rival(), rival4: rival(), rival5: rival(), rival6: rival(), rival7: rival(),
 });

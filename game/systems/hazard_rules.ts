@@ -12,7 +12,7 @@ import { COWS, HOIST, MUD_SHORT } from "../data/hazards";
 /** A cow's leap, told of at `leapFrom`. */
 export type Leap = { at: number; from: number; to: number; went: number };
 /** The last leap of each cow, by cow, without how far it went; none for one that hasn't leapt. */
-type Leaps = readonly (Omit<Leap, "went"> | undefined)[];
+type Leaps = readonly (Omit<Leap, "went"> | null | undefined)[];
 /** Where a cow of the file is, told of at `fileAt`. */
 export type Cow = { lane: number; up: number; out: boolean; ahead: number | null };
 type Cows = Extract<Hazard, { kind: "cows" }>;
@@ -32,10 +32,9 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
  * { aside, up }, in metres, if no cow is in its way. It comes down, stands a moment, and is back in its place by trotting
  * after it, or, ahead of it, by waiting for it.
  */
-export function leapAt(leapt: Omit<Leap, "went"> | undefined, clock: number): { aside: number; up: number } {
-  const t = clock - (leapt?.at ?? 0);
-  if (!(leapt?.at > 0) || t < 0) return { aside: 0, up: 0 };
-  const { from, to } = leapt, u = Math.min(1, t / COWS.air);
+export function leapAt(leapt: Omit<Leap, "went"> | null | undefined, clock: number): { aside: number; up: number } {
+  if (!leapt || !(leapt.at > 0) || clock < leapt.at) return { aside: 0, up: 0 };
+  const { from, to } = leapt, t = clock - leapt.at, u = Math.min(1, t / COWS.air);
   // Up at once and most of the way over early, so it is off the kart before that is under it.
   if (u < 1) return { aside: from + (to - from) * (1 - (1 - u) ** 2), up: COWS.jump * Math.sin(u ** 0.6 * Math.PI) };
   const down = t - COWS.air, stood = Math.min(down, COWS.rests);

@@ -63,8 +63,8 @@ const TOUCHING = COWS.long + COWS.wide + 1.5;
 pw.registerSystem("hazards: cows", { includeComponents: ["crossing_cow"] }, ({ objects, physics }) => {
   const all = [...objects];
   cows = all.length;
-  const h = theCows();
-  if (h === undefined) {
+  const h = theCows(), way = line;
+  if (h === undefined || way === null) {
     for (const o of all) o.despawn();
     return;
   }
@@ -84,7 +84,7 @@ pw.registerSystem("hazards: cows", { includeComponents: ["crossing_cow"] }, ({ o
     const seen = o.get(look);
     // Indoors and put away: nobody sees it or meets it until it comes out.
     if (!out && seen !== null && seen.exists && !seen.active) return;
-    const { at: [x, y, z], across, heading } = placeAt(line, h.d, lane);
+    const { at: [x, y, z], across, heading } = placeAt(way, h.d, lane);
     const ground = groundUnder([x, y + 3, z], (from) => physics.ray(from, [0, -1, 0], from[1] - y + 4), isKart) ?? y;
     o.set(position, [x, ground, z]);
     // It walks to the left of the way the race goes.
@@ -97,10 +97,9 @@ pw.registerSystem("hazards: cows", { includeComponents: ["crossing_cow"] }, ({ o
         if (met === "clear") return;
         const past = (kart.at[0] - x) * across[0] + (kart.at[2] - z) * across[1];
         // It leaps from the first kart that touches it, which is shoved the other way.
-        const first = h.leapt[n].at !== hazards.clock;
-        const leapt = first ? leapFrom(n, hazards.clock, h.leapt, past) : null;
-        if (met === "hits" && !touched.has(k)) touched.set(k, { across, past: first ? -leapt.went : past });
-        if (!first) return;
+        const leapt = h.leapt[n].at !== hazards.clock ? leapFrom(n, hazards.clock, h.leapt, past) : null;
+        if (met === "hits" && !touched.has(k)) touched.set(k, { across, past: leapt !== null ? -leapt.went : past });
+        if (leapt === null) return;
         h.leapt[n] = leapt;
         o.set(cow.leaptAt, leapt.at);
         o.set(cow.leaptFrom, leapt.from);
@@ -122,7 +121,7 @@ const AT_ONCE = 1;
 pw.registerSystem("hazards up", { includeComponents: ["road_race"] }, ({ objects }) => {
   const h = theCows();
   for (const o of objects) if (o.get(cowsOf) !== cows) o.set(cowsOf, cows);
-  if (h === undefined || cows >= COWS.count || [...objects].length === 0) return;
+  if (h === undefined || line === null || cows >= COWS.count || [...objects].length === 0) return;
   // In the shed they come from; the next tick each is told its number and stands in its place.
   const { at: [x, y, z], heading } = placeAt(line, h.d, COWS.shed);
   for (let i = 0; i < Math.min(AT_ONCE, COWS.count - cows); i++) pw.spawn(pw.blueprint("Crossing cow"), { position: { x, y, z }, rotation: pw.axisAngle([0, 1, 0], heading + Math.PI / 2) });
@@ -138,7 +137,7 @@ pw.registerSystem("hazards: hoists", { includeComponents: ["hay_hoist"] }, ({ ob
   for (const o of objects) {
     const [x, y, z] = o.get(position);
     const on = field.stage >= RACE && hazards.list.some((h) => {
-      if (h.kind !== "hoist") return false;
+      if (h.kind !== "hoist" || line === null) return false;
       const at = line.at(h.d);
       return Math.hypot(at[0] - x, at[2] - z) < NEAR;
     });

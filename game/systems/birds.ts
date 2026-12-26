@@ -11,7 +11,7 @@
 import { BIRDS } from "../data/birds";
 import { GONE, crossAt, crossingAt, facing, heightAt, isOut, leanOf, sizeAt, soar, startSoaring, swarmAt, turningBy } from "./bird_rules";
 import { sky } from "./world";
-import type { Crossing, Swarming } from "../data/birds";
+import type { Circling, Crossing, Swarming } from "../data/birds";
 import type { Soaring } from "./bird_rules";
 
 const B = pw.component("birds");
@@ -25,9 +25,9 @@ const UNDER = 3000;
 /** Each circling card's kind and phase together, made once: a copy a tick would cost more than flying the bird. */
 const cards: Record<string, Map<number, Soaring>> = {};
 for (const name in BIRDS) cards[name] = new Map();
-function cardOf(name: string, at: number): Soaring {
+function cardOf(name: string, bird: Circling, at: number): Soaring {
   let card = cards[name].get(at);
-  if (card === undefined) cards[name].set(at, (card = { ...BIRDS[name], phase: at }));
+  if (card === undefined) cards[name].set(at, (card = { ...bird, phase: at }));
   return card;
 }
 
@@ -36,7 +36,7 @@ pw.registerSystem("birds", { includeComponents: ["birds"] }, ({ objects }) => {
     const name = o.get(kind);
     const card = BIRDS[name];
     if (card.flies !== "circles") cross(o, card, objects.dt);
-    else circle(o, cardOf(name, o.get(phase)), objects.dt);
+    else circle(o, cardOf(name, card, o.get(phase)), objects.dt);
   }
 });
 

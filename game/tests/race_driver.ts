@@ -28,12 +28,13 @@ export function pullIn(game, place) {
 /**
  * Drive the race to its finish, following the way the leading rival went: its place is noted as it goes, and
  * aimed at from behind at the speed it had there. Ends on the very tick the finish is crossed, or sooner, on
- * the tick `enough` says so.
+ * the tick `enough` says so. Stopped with its nose to something, such as the end of a tyre wall a rival held it out
+ * to, it backs off and goes on, as a player would, and says so; one that can't get free never finishes.
  */
 export function driveToFinish(game, enough = () => false) {
   const others = KARTS.filter((name) => name !== MINE);
   const trail = [];
-  let on = 0;
+  let on = 0, stuck = 0, back = 0;
   for (let t = 0; t < 18000; t++) {
     if (kart(game, "finished") > 0 || enough()) {
       game.hold(1, "drive", "stick", [0, 0]);
@@ -57,7 +58,14 @@ export function driveToFinish(game, enough = () => false) {
       const turn = Math.atan2(aim.x - px, -(aim.z - pz)) - have;
       const wrong = Math.atan2(Math.sin(turn), Math.cos(turn));
       const gas = away(aim) < 4 ? 0 : speed < aim.speed + 1 ? 1 : speed > aim.speed + 3 ? -1 : 0;
-      game.hold(1, "drive", "stick", [Math.max(-1, Math.min(1, wrong * 2.5)), gas]);
+      // A second against it, once off the grid, then a second and a half back.
+      stuck = gas === 1 && Math.abs(speed) < 0.3 && kart(game, "clock") > kart(game, "startDelay") + 3 ? stuck + 5 : 0;
+      if (stuck >= 60) {
+        back = t + 90;
+        stuck = 0;
+        console.log(`stopped at ${(t / 60).toFixed(0)} s at [${px.toFixed(0)}, ${pz.toFixed(0)}], and backed off`);
+      }
+      game.hold(1, "drive", "stick", t < back ? [0, -1] : [Math.max(-1, Math.min(1, wrong * 2.5)), gas]);
     }
     game.run(1);
   }

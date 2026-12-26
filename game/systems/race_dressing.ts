@@ -8,6 +8,7 @@ import { county } from "./map_roads";
 import { lineOfCourse } from "./race_line";
 import { dressingOf, facing, groundUnder, roomFor, standOf } from "./course_dressing";
 import { courseAt } from "../data/courses";
+import { axesOf } from "./axes";
 
 const R = pw.component("road_race");
 const [courseOf, stage] = ["course", "stage"].map((n) => R.property(n));
@@ -32,8 +33,10 @@ const [fills, across, along] = ["fills", "across", "along"].map((n) => F.propert
 
 /** The course whose pieces should be standing; 0 for none. */
 let standing = 0;
-/** Where this tick's karts and standing pieces are. */
-let karts = [], up = [];
+/** Where this tick's karts are. */
+let karts = [];
+/** How many pieces stand this tick, and where: null when there are as many as the last course worked out has, and nobody needs to know. */
+let count = 0, up = null;
 /** The permanent pieces, read once for the county's roads: neither moves. */
 let fixtures = { graph: null, list: [] };
 /** The last course's pieces and how each stands, worked out once: always the same for the same line, roads and ground. */
@@ -53,7 +56,7 @@ pw.registerSystem("race fixtures", { includeComponents: ["race_fixture"] }, ({ o
   fixtures = {
     graph: county.graph,
     list: [...objects].map((o) => {
-      const nose = pw.rotateVector([0, 0, -1], o.get(rotation));
+      const nose = axesOf(o.get(rotation)).forward;
       return { fills: o.get(fills), at: o.get(position), heading: facing([nose[0], nose[2]]), half: [o.get(across) / 2, o.get(along) / 2] };
     }),
   };
@@ -64,7 +67,9 @@ pw.registerSystem("race dressing karts", { includeComponents: ["kart"] }, ({ obj
 });
 
 pw.registerSystem("race dressing up", { includeComponents: ["race_piece"] }, ({ objects }) => {
-  up = [...objects].map((piece) => piece.get(position));
+  const all = [...objects];
+  count = all.length;
+  up = worked.line !== null && count >= worked.pieces.length ? null : all.map((piece) => piece.get(position));
 });
 
 pw.registerSystem("race dressing", { includeComponents: ["road_race"] }, ({ objects, physics }) => {
@@ -75,7 +80,8 @@ pw.registerSystem("race dressing", { includeComponents: ["road_race"] }, ({ obje
     if (line === null) continue;
     standing = n;
     const pieces = piecesOf(n, line, physics);
-    if (up.length >= pieces.length) continue;
+    // Another course's than the last: where they stand is read next tick, and what is missing put up then.
+    if (count >= pieces.length || up === null) continue;
     for (const p of pieces) {
       const [x, , z] = p.at;
       if (up.some((q) => Math.hypot(q[0] - x, q[2] - z) < 0.5) || !roomFor(p, karts)) continue;

@@ -77,14 +77,22 @@ const OFF_ROW = 4;
  * rows: what each kart's `row` is now }.
  */
 export function sharedOut(sacks, karts) {
-  const gap = (s, k) => Math.hypot(k.at[0] - s.at[0], k.at[2] - s.at[2]);
-  const rows = karts.map((k) => (k.row > 0 && sacks.some((s) => s.row === k.row && gap(s, k) < OFF_ROW) ? k.row : 0));
+  const rows = karts.map(() => 0);
   const pairs = [];
-  sacks.forEach((s, i) => {
-    if (s.there) karts.forEach((k, j) => {
-      const far = gap(s, k);
-      if (k.on && (s.row === 0 || rows[j] !== s.row) && far < REACH && Math.abs(k.at[1] - s.at[1]) < HIGH) pairs.push([far, i, j]);
-    });
+  karts.forEach((k, j) => {
+    if (!k.on && k.row === 0) return;
+    // The few sacks about it, told by plain sums: all the rest are too far to matter.
+    const x = k.at[0], z = k.at[2], about = [];
+    for (let i = 0; i < sacks.length; i++) {
+      const at = sacks[i].at, dx = x - at[0], dz = z - at[2];
+      if (dx < OFF_ROW && dx > -OFF_ROW && dz < OFF_ROW && dz > -OFF_ROW) about.push([Math.hypot(dx, dz), i]);
+    }
+    if (k.row > 0 && about.some(([far, i]) => sacks[i].row === k.row && far < OFF_ROW)) rows[j] = k.row;
+    if (!k.on) return;
+    for (const [far, i] of about) {
+      const s = sacks[i];
+      if (s.there && (s.row === 0 || rows[j] !== s.row) && far < REACH && Math.abs(k.at[1] - s.at[1]) < HIGH) pairs.push([far, i, j]);
+    }
   });
   pairs.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
   const gone = new Set(), served = new Set(), taken = [];
@@ -187,6 +195,9 @@ const OVER_BY = 0.3;
 export function laneForSack(standing, d, offset, length) {
   let best = null;
   for (const s of standing) {
+    // Most are nowhere near: told by the plainest sum there is, before the exact one.
+    const rough = s.d - d;
+    if (rough > SEEN + 1 ? rough - length < -SEEN : rough < -1 && rough + length > SEEN + 1) continue;
     const ahead = length === Infinity ? s.d - d : (((s.d - d) % length) + length) % length;
     const over = Math.abs(s.lane - offset);
     if (ahead < TOO_NEAR || ahead > SEEN || over > 1 + OVER_BY * ahead) continue;

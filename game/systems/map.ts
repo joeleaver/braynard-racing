@@ -11,10 +11,12 @@
 // Runs in `act`, after the dev menu has said whose kart waits (dev_seats) and before the karts drive
 // (dev_hold): a player with the map open waits too. Only in the open world: a race has no map or compass.
 import { dev, race, seats, ROAM } from "./state";
+import { axesOf } from "./axes";
 import { drivenKart } from "./players";
 import { county } from "./map_roads";
 import { nearestNode, waysTo } from "./road_graph";
 import { alongRoute, compass, crumbsAhead, crumbsAlong, nextTurn, routeFrom, wrap } from "./route";
+import { put } from "./put";
 import { isOn } from "../data/options";
 import { SHEET, SNAP, ZOOM_MIN, ZOOM_MAX, ARRIVE, COURSE, CRUMB, CRUMBS, NEAR_CRUMB, NEAR_CRUMBS, PLAYER, REVEAL, TURN_SHOWS, packCrumbs } from "../data/map";
 
@@ -35,9 +37,6 @@ const rotation = pw.quat("transform", "rotation");
 const a = { open: pw.action("drive", "map"), pan: pw.action("drive", "stick"), zoomIn: pw.action("drive", "rise"), zoomOut: pw.action("drive", "sink"), mark: pw.action("drive", "drift"), clear: pw.action("drive", "respawn") };
 const BIT = { open: 1, zoomIn: 2, zoomOut: 4, mark: 8, clear: 16 };
 
-/** Set a field only when it changes, since the long texts go to every machine. */
-const put = (o, field, v) => { if (o.get(field) !== v) o.set(field, v); };
-
 // ---- Where everyone is -------------------------------------------------------------------------
 
 /** Each player's kart this tick, by seat number: { at, heading }. Rebuilt every tick. */
@@ -49,7 +48,8 @@ pw.registerSystem("map players", { includeComponents: ["map_view", "seat", "cont
     const n = me.get(player);
     const here = race.phase === ROAM && (seats.get(n)?.here ?? false);
     if (!here) {
-      // Gone, or not in the open world: nothing is kept for whoever sits here next.
+      // Gone, or not in the open world: nothing is kept for whoever sits here next. Only somebody here has any of it set.
+      if (me.get(f.on) === 0) continue;
       for (const field of [f.on, f.open, f.held, f.wpOn, f.turn, f.archOn]) put(me, field, 0);
       for (const field of [t.wpName, t.route, t.near]) put(me, field, "");
       routes.delete(n);
@@ -59,10 +59,10 @@ pw.registerSystem("map players", { includeComponents: ["map_view", "seat", "cont
     // Between karts (the tick one is swapped for another racer's) they stay where they were.
     if (kart === null) continue;
     const at = kart.get(position);
-    const nose = pw.rotateVector([0, 0, -1], kart.get(rotation));
-    const heading = compass(nose[0], nose[2]);
+    const { forward } = axesOf(kart.get(rotation));
+    const heading = compass(forward[0], forward[2]);
     karts.set(n, { at, heading });
-    me.set(f.on, 1);
+    put(me, f.on, 1);
     me.set(f.atX, at[0]);
     me.set(f.atZ, at[2]);
     me.set(f.heading, heading);
@@ -194,7 +194,7 @@ pw.registerSystem("map", { includeComponents: ["map_view", "seat", "controls"], 
     const held = me.get(f.held);
     const now = (me.get(a.open) ? BIT.open : 0) | (me.get(a.zoomIn) ? BIT.zoomIn : 0) | (me.get(a.zoomOut) ? BIT.zoomOut : 0) | (me.get(a.mark) ? BIT.mark : 0) | (me.get(a.clear) ? BIT.clear : 0);
     const pressed = (b) => (now & b) !== 0 && (held & b) === 0;
-    me.set(f.held, now);
+    put(me, f.held, now);
     if (pressed(BIT.open) && !paused) show(me.get(f.open) !== 1);
 
     if (me.get(f.open) === 1) {

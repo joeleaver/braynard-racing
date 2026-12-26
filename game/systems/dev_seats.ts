@@ -8,6 +8,9 @@
 // Runs in `act`, after the grid.
 import { dev, seats } from "./state";
 import { ITEMS } from "../data/items";
+import { headingOf } from "./axes";
+export { headingOf };
+import { put } from "./put";
 import { spotOf, addMoney, unlockAll, startOver } from "../data/save";
 
 const P = pw.component("place");
@@ -15,12 +18,6 @@ const placeName = P.text("name");
 const placeKind = P.property("kind");
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
-
-/** Which way an object faces, as a heading about the vertical (0 faces −Z). */
-export function headingOf(q) {
-  const nose = pw.rotateVector([0, 0, -1], q);
-  return Math.atan2(-nose[0], -nose[2]);
-}
 
 // Every Place in the scene, for the menu's Go to page and for where a new player starts.
 pw.registerSystem("places", { includeComponents: ["place"] }, ({ objects }) => {
@@ -66,19 +63,19 @@ const a = Object.fromEntries(["dev", "stick", "look", "mouse", "rise", "sink", "
 pw.registerSystem("dev seats", { includeComponents: ["seat", "controls"], events: ["dev"] }, ({ objects, events }) => {
   for (const seat of objects) {
     const n = seat.get(player);
-    seat.set(f.devOk, dev.enabled ? 1 : 0);
+    put(seat, f.devOk, dev.enabled ? 1 : 0);
     if (!dev.enabled || !(seats.get(n)?.here ?? false)) {
-      seat.set(f.devOpen, 0);
-      seat.set(f.fly, 0);
-      seat.set(f.devHeld, 0);
+      put(seat, f.devOpen, 0);
+      put(seat, f.fly, 0);
+      put(seat, f.devHeld, 0);
       continue;
     }
     // The menu's button: a press opens or closes it.
     const down = seat.get(a.dev) === true;
     if (down && seat.get(f.devHeld) === 0) seat.set(f.devOpen, seat.get(f.devOpen) === 1 ? 0 : 1);
-    seat.set(f.devHeld, down ? 1 : 0);
-    if (seat.get(devList) !== SPAWNABLE.text) seat.set(devList, SPAWNABLE.text);
-    seat.set(f.devListMore, SPAWNABLE.more);
+    put(seat, f.devHeld, down ? 1 : 0);
+    put(seat, devList, SPAWNABLE.text);
+    put(seat, f.devListMore, SPAWNABLE.more);
 
     for (const e of events) {
       if (e.seat !== n) continue;

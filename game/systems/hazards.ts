@@ -16,6 +16,7 @@ import { baleAt, baleDoes, encounter, fileAt, leapFrom, shoved, springing } from
 import { placeAt } from "./hazard_places";
 import { RACE, field, isKart } from "./items_field";
 import { hitKart } from "./being_hit";
+import { axesOf } from "./axes";
 
 /** The hazards of the course being raced, for the rivals: its list, and the clock they go by. Made afresh every tick. */
 export const hazards = { list: [], clock: 0 };
@@ -54,6 +55,8 @@ const BOB = 0.04;
 const WADDLE = 0.06;
 const cow = Object.fromEntries(["number", "leaptAt", "leaptFrom", "leaptTo"].map((n) => [n, pw.field("crossing_cow", n)]));
 const look = pw.object("crossing_cow", "look");
+/** A kart whose middle is further than this from a cow's, either way along the ground, can't be touching it, in metres: more than half of each, corner to corner. */
+const TOUCHING = COWS.long + COWS.wide + 1.5;
 
 pw.registerSystem("hazards: cows", { includeComponents: ["crossing_cow"] }, ({ objects, physics }) => {
   const all = [...objects];
@@ -76,6 +79,9 @@ pw.registerSystem("hazards: cows", { includeComponents: ["crossing_cow"] }, ({ o
   all.forEach((o, i) => {
     const n = numbers[i] - 1;
     const { lane, up, out } = file[n];
+    const seen = o.get(look);
+    // Indoors and put away: nobody sees it or meets it until it comes out.
+    if (!out && seen !== null && seen.exists && !seen.active) return;
     const { at: [x, y, z], across, heading } = placeAt(line, h.d, lane);
     const ground = groundUnder([x, y + 3, z], (from) => physics.ray(from, [0, -1, 0], from[1] - y + 4), isKart) ?? y;
     o.set(position, [x, ground, z]);
@@ -84,6 +90,7 @@ pw.registerSystem("hazards: cows", { includeComponents: ["crossing_cow"] }, ({ o
     if (out && up === 0) {
       const box = { at: [x, ground, z], across, half: [COWS.long, COWS.wide], high: COWS.high };
       field.karts.forEach((kart, k) => {
+        if (Math.abs(kart.at[0] - x) > TOUCHING || Math.abs(kart.at[2] - z) > TOUCHING) return;
         const met = encounter(box, kart);
         if (met === "clear") return;
         const past = (kart.at[0] - x) * across[0] + (kart.at[2] - z) * across[1];
@@ -98,7 +105,6 @@ pw.registerSystem("hazards: cows", { includeComponents: ["crossing_cow"] }, ({ o
         o.set(cow.leaptTo, leapt.to);
       });
     }
-    const seen = o.get(look);
     if (seen === null || !seen.exists) return;
     if (seen.active !== out) seen.active = out;
     if (!out) return;
@@ -137,7 +143,7 @@ pw.registerSystem("hazards: hoists", { includeComponents: ["hay_hoist"] }, ({ ob
     // At rest nothing is touched, so a county full of players pays nothing for it.
     if (!on && o.get(working) === 0) continue;
     if (o.get(working) !== (on ? 1 : 0)) o.set(working, on ? 1 : 0);
-    const right = pw.rotateVector([1, 0, 0], o.get(rotation));
+    const { right } = axesOf(o.get(rotation));
     for (const { side, struck, link, rope } of bales) {
       // One from before the race was begun again is over.
       if (o.get(struck) > (on ? hazards.clock : 0)) o.set(struck, 0);

@@ -19,6 +19,7 @@ import { regionAt } from "./regions";
 import { courseAt, gridPlace, outOfTime } from "../data/courses";
 import { kartOf } from "../data/karts";
 import { keepSpot, recordOn } from "../data/save";
+import { put } from "./put";
 
 /** The stages on the road_race card. */
 const NONE = 0, GATHER = 1, RACE = 2, RESULT = 3;
@@ -216,7 +217,7 @@ pw.registerSystem("road race seats' orders", { includeComponents: ["seat", "cont
     const n = rig.get(player);
     // At a start area, whether its race can start, and if not why (screens/pull_up.ts says it).
     const offered = players.get(n)?.offered ?? 0;
-    rig.set(s.raceBlocked, offered === 0 || players.get(n).racing > 0 ? 0 : busy ? 1 : lineOfCourse(offered) === null ? 2 : 0);
+    put(rig, s.raceBlocked, offered === 0 || players.get(n).racing > 0 ? 0 : busy ? 1 : lineOfCourse(offered) === null ? 2 : 0);
     const o = orders.get(n);
     const kart = o === undefined ? null : drivenKart(rig);
     if (kart === null) continue;

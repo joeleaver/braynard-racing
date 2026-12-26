@@ -5,6 +5,8 @@
 //
 // Runs in `act`, after the drivers ask and before the kart turns the asks into driving.
 import { dev } from "./state";
+import { axesOf, headingOf } from "./axes";
+import { put } from "./put";
 
 const K = pw.component("kart");
 const ask = Object.fromEntries(["steerAsk", "gasAsk", "brakeAsk", "driftAsk", "respawnAsk"].map((n) => [n, K.property(n)]));
@@ -25,12 +27,10 @@ const LIFT = 0.6;
 const AHEAD = 7;
 
 pw.registerSystem("dev hold", { includeComponents: ["kart", "controls", "rigid_body"] }, ({ objects, physics }) => {
-  // Where each seat's kart is now, for a player arriving beside another.
-  const at = new Map();
+  // Where each seat's kart is now, for a player arriving beside another; nobody asks after the game's own.
   for (const kart of objects) {
-    at.set(kart.get(player), kart.get(position));
-    const nose = pw.rotateVector([0, 0, -1], kart.get(rotation));
-    dev.kartAt.set(kart.get(player), { at: kart.get(position), heading: Math.atan2(-nose[0], -nose[2]) });
+    const seat = kart.get(player);
+    if (seat !== 0) dev.kartAt.set(seat, { at: kart.get(position), heading: headingOf(kart.get(rotation)) });
   }
 
   // The Spawn page: on the ground a few metres ahead of the kart (a blueprint stands where it is placed,
@@ -47,7 +47,7 @@ pw.registerSystem("dev hold", { includeComponents: ["kart", "controls", "rigid_b
   for (const kart of objects) {
     const seat = kart.get(player);
     if (seat === 0) continue;
-    kart.set(inMenu, dev.inMenu.has(seat) ? 1 : 0);
+    put(kart, inMenu, dev.inMenu.has(seat) ? 1 : 0);
     if (dev.holding.has(seat) && kart.get(human) === seat) {
       kart.set(ask.steerAsk, 0);
       kart.set(ask.gasAsk, 0);
@@ -63,16 +63,14 @@ pw.registerSystem("dev hold", { includeComponents: ["kart", "controls", "rigid_b
     if (send.beside !== undefined) {
       // Beside another player's kart, facing the same way: `offset` metres to its right and behind it
       // (four to the right if not given).
-      const there = at.get(send.beside);
+      const there = dev.kartAt.get(send.beside)?.at;
       if (there === undefined) continue;
       const other = [...objects].find((o) => o.get(player) === send.beside);
       const q = other === undefined ? [0, 0, 0, 1] : other.get(rotation);
-      const right = pw.rotateVector([1, 0, 0], q);
-      const back = pw.rotateVector([0, 0, 1], q);
+      const { right, forward } = axesOf(q);
       const [r, b] = send.offset ?? [4, 0];
-      to = [there[0] + right[0] * r + back[0] * b, there[1], there[2] + right[2] * r + back[2] * b];
-      const nose = pw.rotateVector([0, 0, -1], q);
-      heading = Math.atan2(-nose[0], -nose[2]);
+      to = [there[0] + right[0] * r - forward[0] * b, there[1], there[2] + right[2] * r - forward[2] * b];
+      heading = headingOf(q);
     }
     // Onto whatever is under the spot (a free camera's spot is usually in the air).
     const hit = physics.ray([to[0], to[1] + (send.drop ? 0 : 2), to[2]], [0, -1, 0], send.drop ? 500 : 10, { exclude: kart });

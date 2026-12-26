@@ -52,18 +52,17 @@ export function lineOfCourse(n) {
 /**
  * Where a kart is along what it races, or null with nothing to race along: { line, d (metres along), offset
  * (metres right of the line), off (metres from it), start (where the race starts along it), lap (metres in one
- * lap), course (its data, null on a track) }.
+ * lap), course (its data, null on a track) }. `at` is where the kart is, for a caller that has read it already.
  */
-export function placeOn(kart) {
+export function placeOn(kart, at = kart.get(position)) {
   const n = kart.get(courseOf);
-  const at = kart.get(position);
   if (n > 0) {
     const line = lineOfCourse(n);
     const course = courseAt(n);
     if (line === null || course === undefined) return null;
     const last = kart.get(lastT);
-    const near = line.closest(at, last < 0 ? null : last * line.length);
-    return { line, ...near, start: course.start, lap: lapOf(course, line), course };
+    const { d, offset, off } = line.closest(at, last < 0 ? null : last * line.length);
+    return { line, d, offset, off, start: course.start, lap: lapOf(course, line), course };
   }
   const track = kart.get(trackOf);
   if (track === null || !track.exists) return null;

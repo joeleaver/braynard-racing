@@ -4,6 +4,8 @@
 //
 // Runs in `react`, after systems/views.ts, so a free camera wins over the chase camera.
 import { dev, seats } from "./state";
+import { axesOf } from "./axes";
+import { put } from "./put";
 
 const C = pw.component("freeCamera");
 const c = Object.fromEntries(["seat", "speed", "turn", "mouse", "yaw", "pitch"].map((n) => [n, C.property(n)]));
@@ -17,8 +19,9 @@ pw.registerSystem("free cameras", { phase: "react", includeComponents: ["freeCam
     const seat = cam.get(c.seat);
     const input = dev.flying.get(seat);
     const flying = input !== undefined;
-    const starting = flying && !cam.camera.rendering;
-    cam.camera.rendering = flying;
+    const was = cam.camera.rendering;
+    const starting = flying && !was;
+    if (was !== flying) cam.camera.rendering = flying;
     if (!flying) continue;
     // Taking off: from just behind and above the kart, looking the way it faces.
     const kart = dev.kartAt.get(seat);
@@ -36,8 +39,7 @@ pw.registerSystem("free cameras", { phase: "react", includeComponents: ["freeCam
       -Math.sin(yaw / 2) * Math.sin(pitch / 2),
       Math.cos(yaw / 2) * Math.cos(pitch / 2),
     ];
-    const ahead = pw.rotateVector([0, 0, -1], q);
-    const right = pw.rotateVector([1, 0, 0], q);
+    const { forward: ahead, right } = axesOf(q);
     const speed = cam.get(c.speed) * (input.fast ? 4 : 1) * dt;
     const [mx, my] = input.move;
     const p = cam.get(position);
@@ -61,11 +63,13 @@ let goTo = 0;
 pw.registerSystem("dev read-outs", { phase: "react", includeComponents: ["seat", "controls"] }, ({ objects }) => {
   goTo = 0;
   for (const seat of objects) {
-    seat.set(s.seeHour, dev.hour);
-    seat.set(s.seeWeather, dev.weather);
-    seat.set(s.seeScale, pw.time.scale);
     const n = seat.get(player);
-    if ((seats.get(n)?.here ?? false) && seat.get(s.devOpen) === 1 && seat.get(s.devPage) === 0 && n >= 1 && n <= 30) goTo |= 1 << (n - 1);
+    // Read by nobody but whoever sits there.
+    if (!(seats.get(n)?.here ?? false)) continue;
+    seat.set(s.seeHour, dev.hour);
+    put(seat, s.seeWeather, dev.weather);
+    put(seat, s.seeScale, pw.time.scale);
+    if (seat.get(s.devOpen) === 1 && seat.get(s.devPage) === 0 && n >= 1 && n <= 30) goTo |= 1 << (n - 1);
   }
 });
 

@@ -14,6 +14,7 @@ import { racer } from "../data/racers";
 import { kartOf, EFFECTS } from "../data/karts";
 import { WHEELS, ATTACHMENTS, SOCKETS, buildOf, signatureOf, handlingOf } from "../data/parts";
 import { STAT_NAMES } from "../data/handling";
+import { race } from "./state";
 
 const B = pw.component("kart_build");
 const L = Object.fromEntries(
@@ -22,6 +23,8 @@ const L = Object.fromEntries(
 );
 const fitted = B.text("fitted");
 const grip = B.property("grip");
+const tuned = B.text("tuned");
+const turned = B.property("turned");
 const racerOf = pw.field("kart", "racer");
 const player = pw.field("controls", "player");
 const radius = pw.field("wheel", "radius");
@@ -43,6 +46,8 @@ function fit(kart, blueprint, socket, more = {}) {
 
 /** Take the build's parts off, and show the stock tyres again. */
 function strip(kart) {
+  // The tyres it is left with may have been put away turned (systems/front_tyres.ts).
+  kart.set(turned, 1);
   for (let i = 1; i <= 4; i++) {
     const tyre = kart.get(L[`tyre${i}`]);
     if (tyre !== null && tyre.exists) tyre.despawn();
@@ -57,11 +62,19 @@ function strip(kart) {
   }
 }
 
+/** What the game's own karts are fitted with, as `fitted` is written, by racer: always the same for the same racer. */
+const stocks = [];
+const stockOf = (n, build) => (stocks[n] ??= signatureOf(n, build));
+
 pw.registerSystem("kart build", { includeComponents: ["kart", "kart_build", "controls"] }, ({ objects }) => {
   for (const kart of objects) {
     const n = kart.get(racerOf);
     const base = kartOf(n);
     if (base === undefined) continue;
+    const seat = kart.get(player);
+    const build = buildOf(seat, n);
+    const want = seat === 0 ? stockOf(n, build) : signatureOf(n, build);
+    if (kart.get(fitted) === want) continue;
     // The effects set, once: it is the same on every kart, whatever the build.
     for (const fx of EFFECTS) {
       const on = kart.get(L[fx.link]);
@@ -70,9 +83,6 @@ pw.registerSystem("kart build", { includeComponents: ["kart", "kart_build", "con
         if (copy !== null) kart.set(L[fx.link], copy);
       }
     }
-    const build = buildOf(kart.get(player), n);
-    const want = signatureOf(n, build);
-    if (kart.get(fitted) === want) continue;
     strip(kart);
     if (build.wheels !== "") {
       const wheels = WHEELS[build.wheels];
@@ -95,9 +105,14 @@ pw.registerSystem("kart build", { includeComponents: ["kart", "kart_build", "con
   }
 });
 
-// The handling the build gives: the racer's base with each part's changes, written only when it differs.
+// The handling the build gives: the racer's base with each part's changes. Written when the build changes, and once
+// more when the code is loaded, which may have changed what a build gives, and when a race starts from the lobby, whose
+// grid has just put the racer's base back (systems/grid.ts); not looked at again otherwise.
+let loaded = false;
 pw.registerSystem("kart handling", { includeComponents: ["kart", "kart_build", "controls", "rigid_body"] }, ({ objects }) => {
   for (const kart of objects) {
+    const build = kart.get(fitted);
+    if (loaded && !race.started && kart.get(tuned) === build) continue;
     const n = kart.get(racerOf);
     const r = racer(n);
     if (r === undefined) continue;
@@ -105,5 +120,7 @@ pw.registerSystem("kart handling", { includeComponents: ["kart", "kart_build", "
     for (const [name, field] of STATS) if (kart.get(field) !== stats[name]) kart.set(field, stats[name]);
     if (kart.get(mass) !== stats.mass) kart.set(mass, stats.mass);
     if (kart.get(grip) !== stats.grip) kart.set(grip, stats.grip);
+    kart.set(tuned, build);
   }
+  loaded = true;
 });

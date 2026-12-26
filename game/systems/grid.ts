@@ -9,6 +9,7 @@
 import { race, seats, players, pickOf, LOBBY, ROAM } from "./state";
 import { racer } from "../data/racers";
 import { statsOf, STAT_NAMES } from "../data/handling";
+import { put } from "./put";
 
 const K = pw.component("kart");
 const driver = K.text("driver");
@@ -113,7 +114,7 @@ pw.registerSystem("grid", { includeComponents: ["kart", "controls", "rigid_body"
     for (const kart of objects) {
       const seat = kart.get(player);
       const drives = seat !== 0 && (seats.get(seat)?.here ?? false) ? seat : 0;
-      if (kart.get(k.human) !== drives) kart.set(k.human, drives);
+      put(kart, k.human, drives);
     }
   }
   // A player who has gone hands their kart to the game.
@@ -126,10 +127,10 @@ pw.registerSystem("grid", { includeComponents: ["kart", "controls", "rigid_body"
   }
   // Each kart shows the name of whoever drives it; a bot shows none.
   for (const kart of objects) {
-    const called = kart.get(k.human) === 0 ? "" : (seats.get(kart.get(k.human))?.name ?? "");
-    if (kart.get(driver) !== called) kart.set(driver, called);
+    const human = kart.get(k.human);
+    put(kart, driver, human === 0 ? "" : (seats.get(human)?.name ?? ""));
   }
   if (race.phase === LOBBY) for (const kart of objects) kart.set(k.place, 0);
   // A race on the county's roads keeps its own karts' phase (systems/road_race.ts).
-  for (const kart of objects) if (kart.get(k.course) === 0) kart.set(k.phase, race.phase);
+  for (const kart of objects) if (kart.get(k.course) === 0) put(kart, k.phase, race.phase);
 });

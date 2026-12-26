@@ -123,12 +123,30 @@ function lineFrom(points, length, closed, turns = []) {
   const each = length / gaps;
   const wrap = (i) => (closed ? ((i % n) + n) % n : clamp(i, 0, n - 1));
   const headings = points.map((_, i) => heading(points[wrap(i - 1)], points[wrap(i + 1)]));
+  // What is asked of the line for every kart every tick, kept flat: where each sample is, how far the road turns
+  // from each to the second one on, and the furthest any two neighbours are apart on the ground.
+  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]), zs = points.map((p) => p[2]);
+  const bendsAt = headings.map((h, i) => turnOf(h, headings[wrap(i + 2)]));
+  let gap = 1e-6;
+  for (let i = 0; i < gaps; i++) gap = Math.max(gap, flatDistance(points[i], points[wrap(i + 1)]));
   const line = {
     length,
     closed,
     turns,
     /** The heading [x, z] at `d` metres, from the nearest sample. Before the start and past the end of an open line, its end's. */
     headingAt: (d) => headings[wrap(Math.round(d / each))],
+    /** How far the road turns over each two metres of the `metres` from `d` on, in radians, positive to the right: a list, nearest first. */
+    bends(d, metres) {
+      const out = [];
+      let i = wrap(Math.round(d / each));
+      for (let s = 2; s <= metres; s += 2) {
+        let j = Math.round((d + s) / each);
+        if (j < 0 || j >= n) j = wrap(j);
+        out.push(j - i === 2 ? bendsAt[i] : turnOf(headings[i], headings[j]));
+        i = j;
+      }
+      return out;
+    },
     /** The point at `d` metres. */
     at(d) {
       const s = closed ? d / each : clamp(d / each, 0, gaps);
@@ -152,17 +170,32 @@ function lineFrom(points, length, closed, turns = []) {
      * itself can't be jumped along.
      */
     closest(p, from = null, within = 40) {
+      const x = p[0], y = p[1], z = p[2];
+      const first = from === null ? 0 : Math.floor((from - within) / each);
+      const last = from === null ? n - 1 : Math.ceil((from + within) / each);
       let best = 0, bestD = Infinity;
-      const look = (i) => {
-        const q = points[wrap(i)];
-        const d = (q[0] - p[0]) ** 2 + (q[2] - p[2]) ** 2 + (Math.max(0, Math.abs(q[1] - p[1]) - 3) * 4) ** 2;
-        if (d < bestD) { bestD = d; best = wrap(i); }
-      };
-      if (from === null) for (let i = 0; i < n; i++) look(i);
-      else for (let i = Math.floor((from - within) / each); i <= Math.ceil((from + within) / each); i++) look(i);
+      // How near the nearest is at most: as near as the sample where it was. The samples are looked at in order, but
+      // one `flat` metres off has none nearer than that before (flat - near) / gap further on, so those are passed over.
+      let near = Infinity;
+      if (from !== null) {
+        const i = wrap(Math.round(from / each));
+        near = Math.hypot(xs[i] - x, zs[i] - z, Math.max(0, Math.abs(ys[i] - y) - 3) * 4);
+      }
+      for (let i = first; i <= last;) {
+        const k = i >= 0 && i < n ? i : wrap(i);
+        const dx = xs[k] - x, dz = zs[k] - z, high = Math.abs(ys[k] - y) - 3;
+        const flat = dx * dx + dz * dz;
+        const d = high > 0 ? flat + (high * 4) ** 2 : flat;
+        if (d < bestD) {
+          bestD = d;
+          best = k;
+          near = Math.min(near, Math.sqrt(d));
+        }
+        i += Math.max(1, Math.ceil((Math.sqrt(flat) - near) / gap - 1e-6));
+      }
       const q = points[best];
       const [hx, hz] = headings[best];
-      const dx = p[0] - q[0], dz = p[2] - q[2];
+      const dx = x - q[0], dz = z - q[2];
       const along = clamp(dx * hx + dz * hz, -each, each);
       const d = best * each + along;
       return { d: closed ? ((d % length) + length) % length : clamp(d, 0, length), offset: dz * hx - dx * hz, off: Math.hypot(dx - along * hx, dz - along * hz) };

@@ -25,6 +25,8 @@ const BELOW = 8;
 const BOB = 0.09;
 const FLOATS = 0.16;
 const EACH = 1.6;
+/** They bob only this near a player, in metres: further off, so small a movement is not seen. */
+const SEEN = 120;
 
 /** Where the sacks standing now are. */
 let up = [];
@@ -38,14 +40,27 @@ function planned() {
   return worked.sacks;
 }
 /** Whether a sack that stands at `at` is the planned one. */
-const isAt = (at, { at: [x, , z] }) => Math.hypot(at[0] - x, at[2] - z) < 0.5;
+const isAt = (at, p) => {
+  const x = at[0] - p.at[0], z = at[2] - p.at[2];
+  return x * x + z * z < 0.25;
+};
+/** Which planned sack each one was last tick, by its turn: looked at first, and only searched for when it isn't that one. */
+let turns = [];
+function whichOf(plan, at, turn) {
+  const last = plan[turns[turn]];
+  if (last !== undefined && isAt(at, last)) return last;
+  const n = plan.findIndex((p) => isAt(at, p));
+  turns[turn] = n;
+  return plan[n];
+}
 
 pw.registerSystem("feed sacks", { includeComponents: ["feed_sack"] }, ({ objects }) => {
   const plan = planned();
-  const sacks = [...objects].map((sack) => {
+  const gathering = field.stage === GATHER;
+  const sacks = [...objects].map((sack, i) => {
     const at = sack.get(position), was = sack.get(back);
-    const here = plan.find((p) => isAt(at, p));
-    const left = field.stage === GATHER ? 0 : Math.max(0, was - objects.dt);
+    const here = whichOf(plan, at, i);
+    const left = gathering ? 0 : Math.max(0, was - objects.dt);
     return { sack, at, was, left, here, there: left === 0, row: here === undefined ? 0 : here.row + 1 };
   });
   up = sacks.map((s) => s.at);
@@ -55,15 +70,18 @@ pw.registerSystem("feed sacks", { includeComponents: ["feed_sack"] }, ({ objects
     sacks[i].left = RULES.regrow;
     field.taken.add(by);
   }
+  const players = field.karts.filter((kart) => kart.human > 0).map((kart) => kart.at);
   for (const { sack, at, was, left, here } of sacks) {
     if (left > 0) field.empty += 1;
     else if (here !== undefined) field.standing.push({ d: here.d, lane: here.lane });
     if (left !== was) sack.set(back, left);
+    const near = left === 0 && (players.length === 0 || players.some((p) => Math.abs(p[0] - at[0]) < SEEN && Math.abs(p[2] - at[2]) < SEEN));
+    if (left === was && !near) continue;
     const seen = sack.get(look);
     if (seen === null || !seen.exists) continue;
     if (seen.active !== (left === 0)) seen.active = left === 0;
     // Each a little after its neighbour, so a row ripples.
-    if (left === 0) seen.set(position, [0, FLOATS + BOB * Math.sin((field.clock / EACH) * 2 * Math.PI + at[0] + at[2]), 0]);
+    if (near) seen.set(position, [0, FLOATS + BOB * Math.sin((field.clock / EACH) * 2 * Math.PI + at[0] + at[2]), 0]);
   }
   field.sacks = up.length;
 });

@@ -22,7 +22,22 @@ let cards = 0;
 
 const keyOf = (list) => list.map((o) => `${o.curve.length.toFixed(1)}@${o.curve.at(0).map((v) => v.toFixed(1))}`).join(";");
 
-function rebuild(key, list, kindOf) {
+/** The roads as last looked at: each one's length and where it starts. Told apart by these numbers, not by the key, which is slow to write. */
+let seen = [];
+function moved(list) {
+  let same = list.length === seen.length;
+  const now = list.map((o, i) => {
+    const curve = o.curve, long = curve.length, [x, y, z] = curve.at(0), was = seen[i];
+    if (same && (was[0] !== long || was[1] !== x || was[2] !== y || was[3] !== z)) same = false;
+    return [long, x, y, z];
+  });
+  seen = now;
+  return !same;
+}
+
+function rebuild(kind, list, kindOf) {
+  if (!moved(list) && county.key.startsWith(kind)) return;
+  const key = `${kind} ${keyOf(list)}`;
   if (key === county.key) return;
   county.key = key;
   const roads = list.map((o) => {
@@ -38,7 +53,7 @@ pw.registerSystem("map roads", { includeComponents: ["road", "curve"] }, ({ obje
   const list = [...objects];
   cards = list.length;
   if (cards === 0) return;
-  rebuild(`roads ${keyOf(list)}`, list, (o) => {
+  rebuild("roads", list, (o) => {
     const kind = o.get(profile);
     return { width: WIDTHS[kind] ?? 8, speed: kind === "freeway" ? FREEWAY : LANE };
   });
@@ -55,7 +70,7 @@ function sweepWidth(o) {
 pw.registerSystem("map sweeps", { includeComponents: ["curve", "world_shape"] }, ({ objects }) => {
   if (cards > 0) return;
   const list = [...objects];
-  rebuild(`sweeps ${keyOf(list)}`, list, (o) => {
+  rebuild("sweeps", list, (o) => {
     const width = sweepWidth(o);
     return { width, speed: width > WIDE ? FREEWAY : LANE };
   });

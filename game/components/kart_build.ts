@@ -35,5 +35,8 @@ pw.defineComponent("kart_build", {
   lights: link("Fitted", "The attachment at the `lights` socket."),
 
   fitted: pw.text("", { group: "Doing", doc: "The build fitted now, as data/parts.ts writes it; empty before the first fitting. A different wanted build is fitted afresh." }),
+  tuned: pw.text("", { group: "Doing", doc: "The build whose handling is on the kart's cards now, as `fitted` is written." }),
+  turned: pw.float(1, { group: "Doing", doc: "1 while any tyre may be drawn turned back from its wheel's steer (systems/front_tyres.ts); 0 once all are as they hang." }),
+  blows: pw.float(-1, { group: "Doing", doc: "Which of its effects are on, as one number (systems/dust.ts); -1 before they have been set." }),
   grip: pw.float(1, { group: "Doing", doc: "The fitted parts' share of the tyres' grip (1 for the stock tyres), for systems/tyres.ts." }),
 });

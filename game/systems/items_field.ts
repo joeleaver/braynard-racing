@@ -8,6 +8,7 @@ import { courseAt, lapOf } from "../data/courses";
 import { RULES } from "../data/items";
 import { RACING } from "./state";
 import { lineOfCourse } from "./race_line";
+import { axesOf } from "./axes";
 
 export const field = {
   /** The course being raced, counted from 1, and the race's stage (components/road_race.ts); 0 and 0 for no race. */
@@ -75,15 +76,18 @@ pw.registerSystem("items: race", { includeComponents: ["road_race"] }, ({ object
 pw.registerSystem("items: karts", { includeComponents: ["kart", "kart_items", "rigid_body"] }, ({ objects }) => {
   // Each kart of a race has a number of its own for as long as it is in it, whoever else leaves.
   const all = [...objects];
-  const numbers = all.map((kart) => (kart.get(k.course) > 0 ? kart.get(number) : 0));
+  const courses = all.map((kart) => kart.get(k.course));
+  const had = all.map((kart) => kart.get(number));
+  const numbers = had.map((n, i) => (courses[i] > 0 ? n : 0));
   all.forEach((kart, i) => {
-    for (let n = 1; kart.get(k.course) > 0 && numbers[i] === 0; n++) if (!numbers.includes(n)) numbers[i] = n;
-    if (kart.get(number) !== numbers[i]) kart.set(number, numbers[i]);
+    for (let n = 1; courses[i] > 0 && numbers[i] === 0; n++) if (!numbers.includes(n)) numbers[i] = n;
+    if (had[i] !== numbers[i]) kart.set(number, numbers[i]);
   });
   field.karts = all.map((kart, i) => {
-    const n = kart.get(k.course);
+    const n = courses[i];
     const line = n > 0 ? lineOfCourse(n) : null;
-    const q = kart.get(rotation);
+    const { forward, right, up } = axesOf(kart.get(rotation));
+    const honking = kart.get(honk);
     const held = kart.get(trail);
     const own = kart.get(letGo);
     const along = line === null ? 0 : kart.get(k.progress) * lapOf(courseAt(n), line);
@@ -91,14 +95,14 @@ pw.registerSystem("items: karts", { includeComponents: ["kart", "kart_items", "r
     return {
       // Not while the grid gathers, for a race begun again: what was let go of then would land in the new one.
       on: kart.active && field.stage >= RACE && line !== null && kart.get(k.phase) === RACING && kart.get(k.clock) >= kart.get(k.startDelay) && kart.get(k.finished) === 0,
-      at: kart.get(position), forward: pw.rotateVector([0, 0, -1], q), right: pw.rotateVector([1, 0, 0], q), up: pw.rotateVector([0, 1, 0], q),
+      at: kart.get(position), forward, right, up,
       velocity: kart.rigidBody.velocity,
       course: n, along, d: line !== null && line.closed ? ((d % line.length) + line.length) % line.length : d,
       number: numbers[i], place: kart.get(k.place), human: kart.get(k.human), racer: kart.get(k.racer),
       trails: held !== null && held.exists ? kart.get(trailKind) : 0,
       safe: kart.get(safe) > 0,
       row: kart.get(row),
-      honks: kart.get(honk) > 0, honked: kart.get(honk) > RULES.honkLasts - 1 / 120,
+      honks: honking > 0, honked: honking > RULES.honkLasts - 1 / 120,
       own: own !== null && own.exists ? own.get(position) : null,
     };
   });

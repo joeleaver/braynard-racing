@@ -11,6 +11,8 @@
 // Runs in `act`, after the seats are counted and before the grid hands out the karts.
 import { race, seats, ROAM } from "./state";
 import { kartOf } from "../data/karts";
+import { headingOf } from "./axes";
+import { put } from "./put";
 
 const S = pw.component("seat");
 const kartLink = pw.object("seat", "kart");
@@ -21,12 +23,6 @@ const rotation = pw.quat("transform", "rotation");
 
 /** How high above the ground a kart is spawned, so its wheels settle onto it. */
 const DROP = 0.4;
-
-/** Which way a kart faces on the ground (radians, 0 is −Z), as systems/dev_seats.ts measures it. */
-function headingOf(q) {
-  const nose = pw.rotateVector([0, 0, -1], q);
-  return Math.atan2(-nose[0], -nose[2]);
-}
 
 /** The kart a seat's player drives now; null outside the open world's rigs, and on the tick it is spawned. */
 export function drivenKart(seat) {
@@ -58,15 +54,15 @@ pw.registerSystem("players", { includeComponents: ["seat", "controls"], events: 
     if (!here) {
       if (landed) kart.despawn();
       if (kart !== null) seat.set(kartLink, null);
-      seat.set(f.racerShown, 0);
-      seat.set(f.kartOn, 0);
-      seat.set(f.raceCourse, 0);
+      put(seat, f.racerShown, 0);
+      put(seat, f.kartOn, 0);
+      put(seat, f.raceCourse, 0);
       continue;
     }
     // Mid-race the kart stays the one on the grid; a racer picked meanwhile comes out after it.
     const shown = seat.get(f.racerShown);
     const want = seat.get(f.raceCourse) > 0 && shown > 0 ? shown : loadoutRacer(n);
-    seat.set(f.racer, want);
+    put(seat, f.racer, want);
     if (seat.get(f.racerShown) !== want) {
       // A swap while driving: the new kart starts where the old one is, facing the same way. Arriving,
       // it starts at the seat, and systems/save.ts puts it at the player's spot once it has landed.
@@ -85,6 +81,6 @@ pw.registerSystem("players", { includeComponents: ["seat", "controls"], events: 
     }
     // The tick after it is spawned the kart has landed: it is this seat's to drive from now on.
     if (landed && kart.get(player) !== n) kart.set(player, n);
-    seat.set(f.kartOn, landed ? 2 : seat.get(f.kartOn));
+    if (landed) put(seat, f.kartOn, 2);
   }
 });

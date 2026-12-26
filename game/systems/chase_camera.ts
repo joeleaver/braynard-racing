@@ -2,6 +2,8 @@
 // the kart's heading rather than snapping to it, so a drift shows the kart turned across the road.
 //
 // Runs in `react`, after physics, so it follows where the kart ended up this tick.
+import { headingOf } from "./axes";
+
 const C = pw.component("chaseCamera");
 const R = Object.fromEntries(["distance", "height", "lookHeight", "lookAhead", "follow", "swing", "yaw", "placed"].map((n) => [n, C.property(n)]));
 const targetOf = pw.object("chaseCamera", "target");
@@ -40,9 +42,8 @@ pw.registerSystem("chase camera", { phase: "react", includeComponents: ["chaseCa
     }
     const g = (n) => cam.get(R[n]);
     const at = kart.get(position);
-    const nose = pw.rotateVector([0, 0, -1], kart.get(rotation));
     // A kart spun round by an item is watched from where it was headed.
-    const heading = kart.get(spun) > 0 ? kart.get(spinYaw) : Math.atan2(-nose[0], -nose[2]);
+    const heading = kart.get(spun) > 0 ? kart.get(spinYaw) : headingOf(kart.get(rotation));
     // A kart put somewhere else (onto a race's grid, back on the road) takes the camera with it at once.
     const was = cam.get(position);
     const first = g("placed") === 0 || Math.hypot(at[0] - was[0], at[1] - was[1], at[2] - was[2]) > g("distance") + JUMP;
@@ -56,6 +57,6 @@ pw.registerSystem("chase camera", { phase: "react", includeComponents: ["chaseCa
     const ahead = g("lookAhead");
     cam.lookAt([at[0] + v[0] * ahead, at[1] + g("lookHeight"), at[2] + v[2] * ahead]);
     cam.set(R.yaw, yaw);
-    cam.set(R.placed, 1);
+    if (g("placed") !== 1) cam.set(R.placed, 1);
   }
 });

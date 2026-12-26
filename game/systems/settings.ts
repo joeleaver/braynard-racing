@@ -12,6 +12,7 @@
 import { seats } from "./state";
 import { OPTIONS } from "../data/options";
 import { startOver } from "../data/save";
+import { put } from "./put";
 
 /** The drive controls a player can rebind, in the order the screen lists them. */
 const REBINDABLE = ["stick", "gas", "brake", "drift", "item", "respawn", "menu", "map"];
@@ -53,8 +54,8 @@ pw.registerSystem("settings", { includeComponents: ["seat", "controls"], events:
   for (const seat of objects) {
     const n = seat.get(player);
     if (!(seats.get(n)?.here ?? false)) {
-      seat.set(f.settingsApplied, 0);
-      seat.set(f.confirmClear, 0);
+      put(seat, f.settingsApplied, 0);
+      put(seat, f.confirmClear, 0);
       continue;
     }
     const save = pw.save(n);

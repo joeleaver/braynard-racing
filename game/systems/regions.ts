@@ -5,6 +5,7 @@
 // Runs in `react`, after physics, where the karts have moved.
 import { race, seats, ROAM } from "./state";
 import { drivenKart } from "./players";
+import { put } from "./put";
 
 /** How long a region's name stays on the HUD after you drive in, in seconds. */
 const NAME_SHOWS = 4;
@@ -57,11 +58,11 @@ const position = pw.vec3("transform", "position");
 pw.registerSystem("regions", { phase: "react", includeComponents: ["seat", "controls"] }, ({ objects }) => {
   const dt = objects.dt;
   for (const seat of objects) {
-    const kart = drivenKart(seat);
     const here = seats.get(seat.get(player))?.here ?? false;
-    if (race.phase !== ROAM || !here || kart === null || !kart.exists || !kart.active) {
+    const kart = here && race.phase === ROAM ? drivenKart(seat) : null;
+    if (kart === null || !kart.exists || !kart.active) {
       if ((seat.get(regionOf) ?? "") !== "") seat.set(regionOf, "");
-      seat.set(shows, 0);
+      put(seat, shows, 0);
       continue;
     }
     const at = kart.get(position);
@@ -69,6 +70,6 @@ pw.registerSystem("regions", { phase: "react", includeComponents: ["seat", "cont
     if (now !== (seat.get(regionOf) ?? "")) {
       seat.set(regionOf, now);
       seat.set(shows, now === "" ? 0 : NAME_SHOWS);
-    } else seat.set(shows, Math.max(0, seat.get(shows) - dt));
+    } else put(seat, shows, Math.max(0, seat.get(shows) - dt));
   }
 });

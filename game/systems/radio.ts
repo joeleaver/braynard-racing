@@ -15,6 +15,7 @@
 //
 // Runs in `react`, after the race rules have moved the race on this tick.
 import { race, seats, host, ROAM } from "./state";
+import { put } from "./put";
 import { STATIONS, RADIO_BUS, GAP, CARD_FOR, soundOf, songAt, stationAt, volumeStep } from "../data/radio";
 
 const S = pw.component("seat");
@@ -74,15 +75,15 @@ pw.registerSystem("radio", { phase: "react", includeComponents: ["seat", "contro
     const here = seats.get(n)?.here ?? false;
     const racing = seat.get(f.raceCourse) > 0;
     if (!here) {
-      seat.set(f.radioStation, 0);
-      seat.set(f.radioShow, 0);
+      put(seat, f.radioStation, 0);
+      put(seat, f.radioShow, 0);
     } else if (seat.get(f.radioStation) === 0) seat.set(f.radioStation, stationAt(radioOf(n).station) + 1);
 
     // A press counts once, on the way down.
     const was = seat.get(f.radioHeld);
     let held = 0;
-    for (const [action, bit] of PRESSES) if (seat.get(action) === true) held |= bit;
-    seat.set(f.radioHeld, held);
+    if (here) for (const [action, bit] of PRESSES) if (seat.get(action) === true) held |= bit;
+    if (held !== was) seat.set(f.radioHeld, held);
     const pressed = held & ~was;
     const show = Math.max(0, seat.get(f.radioShow) - tick);
     if (here && roaming && !racing && pressed !== 0 && seat.get(f.menuOpen) !== 1 && seat.get(f.devOpen) !== 1) {
@@ -95,7 +96,7 @@ pw.registerSystem("radio", { phase: "react", includeComponents: ["seat", "contro
       const by = (pressed & 4 ? 1 : 0) - (pressed & 8 ? 1 : 0);
       if (by !== 0) changeVolume(n, by);
       seat.set(f.radioShow, CARD_FOR);
-    } else seat.set(f.radioShow, show);
+    } else put(seat, f.radioShow, show);
 
     // Tune them in. An empty seat is tuned to nothing too, so whoever sits there never hears all four.
     // Not in a race on the county's roads, which has its own music (systems/music.ts).
@@ -116,6 +117,6 @@ pw.registerSystem("radio", { phase: "react", includeComponents: ["seat", "contro
   playOn();
   for (const seat of objects) {
     const at = seat.get(f.radioStation) - 1;
-    seat.set(f.radioSong, at < 0 ? -1 : songOn(at));
+    put(seat, f.radioSong, at < 0 ? -1 : songOn(at));
   }
 });

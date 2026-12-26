@@ -14,6 +14,7 @@ import { dev } from "./state";
 import { clearAhead, pressed, rivalAsks } from "./item_rules";
 import { awayFrom, honkOf } from "./chase_rules";
 import { spinOut } from "./being_hit";
+import { put } from "./put";
 import { field, isKart } from "./items_field";
 
 const fieldsOf = (component, names) => Object.fromEntries(names.map((n) => [n, component.property(n)]));
@@ -105,6 +106,12 @@ function hold(kart, item, count = 1) {
   kart.set(i.trailCount, item === 0 ? 0 : count);
 }
 
+/** A clock on the kart's card, `dt` nearer to nothing left. */
+function runDown(kart, clock, dt) {
+  const left = kart.get(clock);
+  if (left > 0) kart.set(clock, Math.max(0, left - dt));
+}
+
 /** The push the Honks of the karts about give this one, as they start: how much it adds to its velocity. */
 function pushed(me) {
   const push = [0, 0, 0];
@@ -148,7 +155,7 @@ pw.registerSystem("items", { includeComponents: ["kart", "kart_items", "rigid_bo
     }
 
     if (kart.get(letGo) !== null) kart.set(letGo, null);
-    kart.set(i.row, field.rows[index] ?? 0);
+    put(kart, i.row, field.rows[index] ?? 0);
     let item = kart.get(i.item);
     let left = kart.get(i.left);
     let reel = Math.max(0, kart.get(i.reel) - dt);
@@ -164,16 +171,18 @@ pw.registerSystem("items", { includeComponents: ["kart", "kart_items", "rigid_bo
     }
 
     // Hit, and nothing has hit it lately. Its spin starts from the way it faces, and it keeps what is in its slot.
-    kart.set(i.spun, Math.max(0, kart.get(i.spun) - dt));
-    kart.set(i.safe, Math.max(0, kart.get(i.safe) - dt));
+    runDown(kart, i.spun, dt);
+    runDown(kart, i.safe, dt);
     if (field.hit.has(index)) spinOut(kart, headingOf(me.forward));
     // A Honk beside it isn't a hit: it is shoved, and drives on.
     const push = pushed(me);
     // From how it goes by now, which a cow may have changed this tick (systems/hazards.ts).
     if (push.some((v) => v !== 0)) kart.rigidBody.velocity = kart.rigidBody.velocity.map((v, c) => v + push[c]);
-    kart.set(i.honk, Math.max(0, kart.get(i.honk) - dt));
-    if (field.splatted.has(index) && kart.get(i.splat) < RULES.splat - 1) kart.play(pw.sound("Splat"));
-    kart.set(i.splat, field.splatted.has(index) ? RULES.splat : Math.max(0, kart.get(i.splat) - dt));
+    runDown(kart, i.honk, dt);
+    if (field.splatted.has(index)) {
+      if (kart.get(i.splat) < RULES.splat - 1) kart.play(pw.sound("Splat"));
+      kart.set(i.splat, RULES.splat);
+    } else runDown(kart, i.splat, dt);
     const chaser = field.chasers.get(index);
     warn(kart, me, chaser);
     let held = kart.get(i.held);
@@ -194,7 +203,7 @@ pw.registerSystem("items", { includeComponents: ["kart", "kart_items", "rigid_bo
     if (me.human === 0) {
       const asks = ready === 0 ? { ask: false, back: false }
         : rivalAsks({ item: ready, had: kart.get(i.had), held, wait: kart.get(i.wait), others: about(me), place: me.place, chased: chaser ?? null, fast: clearAhead({ wanted: kart.get(wanted), topSpeed: kart.get(k.topSpeed), pace: kart.get(pace), drifting: kart.get(k.driftDir) !== 0 }) });
-      kart.set(i.ask, asks.ask ? 1 : 0);
+      put(kart, i.ask, asks.ask ? 1 : 0);
       if (asks.ask) kart.set(i.back, asks.back ? 1 : 0);
     }
     const p = pressed({ item: ready, ask: kart.get(i.ask) === 1, held }, dt);
@@ -212,10 +221,10 @@ pw.registerSystem("items", { includeComponents: ["kart", "kart_items", "rigid_bo
     const several = ready > 0 && item > 0 && countOf(item) > 1;
     if (several) hold(kart, oneOf(item), left);
     else hold(kart, p.trails ? ready : 0);
-    kart.set(i.item, item);
-    kart.set(i.left, item > 0 ? left : 0);
-    kart.set(i.reel, reel);
-    kart.set(i.held, p.held);
-    kart.set(i.had, had);
+    put(kart, i.item, item);
+    put(kart, i.left, item > 0 ? left : 0);
+    put(kart, i.reel, reel);
+    put(kart, i.held, p.held);
+    put(kart, i.had, had);
   }
 });

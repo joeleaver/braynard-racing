@@ -6,6 +6,7 @@
 // Runs in `act`, after the menus and before systems/dev_hold.ts, which holds the karts.
 import { race, dev, seats, ROAM } from "./state";
 import { drivenKart } from "./players";
+import { put } from "./put";
 import { recordOn } from "../data/save";
 import { courseAt, courseNumber } from "../data/courses";
 
@@ -50,10 +51,10 @@ pw.registerSystem("pull-ups", { includeComponents: ["seat", "controls"], events:
   const dt = objects.dt;
   for (const seat of objects) {
     const n = seat.get(player);
-    const kart = drivenKart(seat);
     const here = seats.get(n)?.here ?? false;
-    if (race.phase !== ROAM || !here || kart === null || !kart.exists || !kart.active || seat.get(f.raceCourse) > 0) {
-      for (const k of ["placeNear", "placeOpen", "placeStill", "placeDone"]) seat.set(f[k], 0);
+    const kart = here && race.phase === ROAM ? drivenKart(seat) : null;
+    if (kart === null || !kart.exists || !kart.active || seat.get(f.raceCourse) > 0) {
+      for (const k of ["placeNear", "placeOpen", "placeStill", "placeDone"]) put(seat, f[k], 0);
       continue;
     }
     // The nearest place whose radius the kart is inside.
@@ -68,13 +69,13 @@ pw.registerSystem("pull-ups", { includeComponents: ["seat", "controls"], events:
       }
     }
     if (near === null) {
-      for (const k of ["placeNear", "placeOpen", "placeStill", "placeDone"]) seat.set(f[k], 0);
+      for (const k of ["placeNear", "placeOpen", "placeStill", "placeDone"]) put(seat, f[k], 0);
       continue;
     }
     if ((seat.get(placeName) ?? "") !== near.name) seat.set(placeName, near.name);
-    seat.set(f.placeKind, near.kind);
-    seat.set(f.placeNear, 1);
-    seat.set(f.placeCourse, near.course);
+    put(seat, f.placeKind, near.kind);
+    put(seat, f.placeNear, 1);
+    put(seat, f.placeCourse, near.course);
     if (near.course > 0) {
       const { medal, best } = recordOn(n, courseAt(near.course));
       seat.set(f.placeMedal, medal);
@@ -88,7 +89,7 @@ pw.registerSystem("pull-ups", { includeComponents: ["seat", "controls"], events:
     // Stood still for a moment, with no other menu or the front gate card up: the board opens.
     const busy = seat.get(f.menuOpen) === 1 || seat.get(f.devOpen) === 1 || seat.get(f.gateDone) !== 1;
     const still = Math.abs(kart.get(speed)) < STOPPED ? seat.get(f.placeStill) + dt : 0;
-    seat.set(f.placeStill, still);
+    put(seat, f.placeStill, still);
     if (seat.get(f.placeOpen) === 0 && seat.get(f.placeDone) === 0 && !busy && still >= SETTLE) seat.set(f.placeOpen, 1);
     if (seat.get(f.placeOpen) === 1) dev.holding.add(n);
   }

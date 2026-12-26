@@ -17,6 +17,7 @@ import { upgrade, spotOf, keepSpot } from "../data/save";
 import { startOf, headingOf, saveNow, pauseSave } from "./dev_seats";
 import { regionAt } from "./regions";
 import { drivenKart } from "./players";
+import { put } from "./put";
 
 /** Seconds of safe driving between saved spots. */
 const SPOT_EVERY = 10;
@@ -37,8 +38,8 @@ pw.registerSystem("arrivals", { includeComponents: ["seat", "controls"] }, ({ ob
   for (const seat of objects) {
     const n = seat.get(player);
     if (!(seats.get(n)?.here ?? false)) {
-      seat.set(f.placed, 0);
-      seat.set(f.spotClock, 0);
+      put(seat, f.placed, 0);
+      put(seat, f.spotClock, 0);
       continue;
     }
     const save = upgrade(n);
@@ -48,9 +49,9 @@ pw.registerSystem("arrivals", { includeComponents: ["seat", "controls"] }, ({ ob
     if (money !== was && seat.get(f.placed) === 1) {
       seat.set(f.moneyDelta, money - was);
       seat.set(f.moneyFlash, MONEY_SHOWS);
-    } else seat.set(f.moneyFlash, Math.max(0, seat.get(f.moneyFlash) - objects.dt));
-    seat.set(f.money, money);
-    seat.set(f.spotSaved, spotOf(n) === null ? 0 : 1);
+    } else put(seat, f.moneyFlash, Math.max(0, seat.get(f.moneyFlash) - objects.dt));
+    put(seat, f.money, money);
+    put(seat, f.spotSaved, spotOf(n) === null ? 0 : 1);
     if (race.phase !== ROAM) continue;
     if (n !== boss) guests += 1;
     if (seat.get(f.placed) === 1) continue;

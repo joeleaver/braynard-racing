@@ -5,6 +5,7 @@
 //
 // Runs in `react`, after the laps are counted.
 import { race, seats, ROAM, RACING } from "./state";
+import { put } from "./put";
 import { FRESH_STATS } from "../data/save";
 import { pauseSave } from "./dev_seats";
 
@@ -48,7 +49,7 @@ pw.registerSystem("stats", { phase: "react", includeComponents: ["seat", "contro
   for (const seat of objects) {
     const n = seat.get(player);
     if (!(seats.get(n)?.here ?? false)) {
-      seat.set(f.statLoaded, 0);
+      put(seat, f.statLoaded, 0);
       continue;
     }
     const save = pw.save(n);
@@ -62,9 +63,9 @@ pw.registerSystem("stats", { phase: "react", includeComponents: ["seat", "contro
     }
     // For the Scrapbook and the Racers tab: golden eggs found and racers unlocked.
     const eggs = save.get("progress", {}).eggs;
-    seat.set(f.eggs, Array.isArray(eggs) ? eggs.length : 0);
+    put(seat, f.eggs, Array.isArray(eggs) ? eggs.length : 0);
     const racers = save.get("unlocks", {}).racers;
-    seat.set(f.racerBits, Array.isArray(racers) ? racers.reduce((bits, r) => bits | (1 << (r - 1)), 0) : 1);
+    put(seat, f.racerBits, Array.isArray(racers) ? racers.reduce((bits, r) => bits | (1 << (r - 1)), 0) : 1);
 
     seat.set(f.statPlayed, seat.get(f.statPlayed) + dt);
     const kart = doing.get(n);
@@ -82,7 +83,7 @@ pw.registerSystem("stats", { phase: "react", includeComponents: ["seat", "contro
         seat.set(f.statDriftNow, 0);
       }
       // A jump: timed from leaving the ground to landing.
-      if (kart.air > 0.05) seat.set(f.statAirNow, kart.air);
+      if (kart.air > 0.05) put(seat, f.statAirNow, kart.air);
       else if (seat.get(f.statAirNow) > 0) {
         const air = seat.get(f.statAirNow);
         if (air >= AIR_MIN && air > seat.get(f.statBestAir)) seat.set(f.statBestAir, air);

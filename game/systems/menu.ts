@@ -9,6 +9,7 @@
 // Runs in `act`, after the dev menu's seats and before systems/dev_hold.ts, which holds the karts.
 import { race, dev, seats, ROAM } from "./state";
 import { pauseSave, saveNow } from "./dev_seats";
+import { put } from "./put";
 
 /** How long the front gate card stays up if nobody touches anything, in seconds. */
 const GATE_FOR = 10;
@@ -38,16 +39,16 @@ pw.registerSystem("menus", { includeComponents: ["seat", "controls"], events: ["
   let before = 1;
   for (const seat of objects) {
     const n = seat.get(player);
-    seat.set(f.alone, alone ? 1 : 0);
+    put(seat, f.alone, alone ? 1 : 0);
     if (seat.get(f.froze) === 1) {
       froze = true;
       before = seat.get(f.scaleBefore);
     }
     if (!(seats.get(n)?.here ?? false)) {
-      seat.set(f.gateDone, 0);
-      seat.set(f.gateClock, 0);
-      seat.set(f.menuOpen, 0);
-      seat.set(f.menuHeld, 0);
+      put(seat, f.gateDone, 0);
+      put(seat, f.gateClock, 0);
+      put(seat, f.menuOpen, 0);
+      put(seat, f.menuHeld, 0);
       continue;
     }
 
@@ -73,7 +74,7 @@ pw.registerSystem("menus", { includeComponents: ["seat", "controls"], events: ["
       }
       else if (seat.get(f.devOpen) !== 1) open(seat, n, 0);
     }
-    seat.set(f.menuHeld, down ? 1 : 0);
+    put(seat, f.menuHeld, down ? 1 : 0);
 
     // While it's open, the bumpers (or Q and E) move between the tabs, wrapping round.
     const next = seat.get(a.rise) === true;
@@ -85,7 +86,7 @@ pw.registerSystem("menus", { includeComponents: ["seat", "controls"], events: ["
       if (next && !(was & 1)) seat.set(f.menuPage, (page + 1) % TABS);
       if (prev && !(was & 2)) seat.set(f.menuPage, (page + TABS - 1) % TABS);
     }
-    seat.set(f.tabHeld, held);
+    put(seat, f.tabHeld, held);
 
     for (const e of events) {
       if (e.seat !== n) continue;
@@ -123,7 +124,7 @@ pw.registerSystem("menus", { includeComponents: ["seat", "controls"], events: ["
     pw.time.scale = 0;
   } else if (!freezing && froze) pw.time.scale = before;
   for (const seat of objects) {
-    seat.set(f.froze, freezing ? 1 : 0);
-    seat.set(f.scaleBefore, before);
+    put(seat, f.froze, freezing ? 1 : 0);
+    put(seat, f.scaleBefore, before);
   }
 });

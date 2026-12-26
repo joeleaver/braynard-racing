@@ -17,6 +17,7 @@ import { dev, FIELD } from "./state";
 import { colourOf, rivalsObey, stopLines } from "./signals";
 import { turnOf } from "./course_line";
 import { placeOn } from "./race_line";
+import { axesOf } from "./axes";
 import { field } from "./items_field";
 import { handsOf, laneForSack } from "./item_rules";
 import { hazards } from "./hazards";
@@ -43,47 +44,62 @@ const flat = (d) => {
   return [d[0] / n, d[2] / n];
 };
 
-/** How far a corner turns, signed, over `metres` of the line from `d`, and the tightest speed in it. */
-function lookAlong(line, d, metres, step, grip) {
+// Every look along the road is over the same bends, two metres at a time from where the kart is (`bends` in
+// systems/course_line.ts), read once a tick for each rival: `bends[i]` is how far the road turns from 2i metres on to 2i + 2.
+const STEP = 2;
+
+/** How far the road turns, signed, over the first `metres` of `bends`. */
+function turnedOver(bends, metres) {
+  let turned = 0;
+  const n = Math.floor(metres / STEP);
+  for (let i = 0; i < n; i++) turned += bends[i];
+  return turned;
+}
+
+/** How far the line turns, signed, over `metres` from `d`, looked at every `step` metres. */
+function turnedFrom(line, d, metres, step) {
   let heading = line.headingAt(d);
   let turned = 0;
-  let tightest = Infinity;
-  let at = 0;
   for (let s = step; s <= metres; s += step) {
     const next = line.headingAt(d + s);
-    const bend = turnOf(heading, next);
-    turned += bend;
-    // A bend of `bend` radians over `step` metres is a circle of radius step / |bend|.
-    const radius = step / Math.max(Math.abs(bend), 1e-4);
-    const carry = Math.sqrt(grip * radius);
-    if (carry < tightest) {
-      tightest = carry;
-      at = s;
-    }
+    turned += turnOf(heading, next);
     heading = next;
   }
-  return { turned, tightest, at };
+  return turned;
 }
 
 /**
- * The corner from `d` metres on, up to `most` metres: how far along it ends and how far it turns, signed. It
+ * The fastest a kart may go now to carry every bend in the first `metres` of `bends`, by its `grip` and braking at
+ * `brakeRate` for the ones further on.
+ */
+function carriedOver(bends, metres, grip, brakeRate) {
+  let least = Infinity;
+  const n = Math.floor(metres / STEP);
+  for (let i = 0; i < n; i++) {
+    // A bend of so many radians over STEP metres is a circle of radius STEP / that.
+    const bend = Math.abs(bends[i]);
+    const squared = grip * (STEP / (bend > 1e-4 ? bend : 1e-4)) + 2 * brakeRate * (STEP * i);
+    if (squared < least) least = squared;
+  }
+  return Math.sqrt(least);
+}
+
+/**
+ * The corner that `bends` begin with: how far along it ends and how far it turns, signed. It
  * starts where the road first bends tighter than a 50 m circle and runs while it keeps bending that way;
  * 8 m of straighter road, or a bend the other way, ends it.
  */
-function cornerFrom(line, d, most) {
-  let heading = line.headingAt(d);
+function cornerOf(bends) {
   let turned = 0;
   let ends = 0;
   let way = 0;
   let calm = 0;
-  for (let s = 2; s <= most; s += 2) {
-    const next = line.headingAt(d + s);
-    const bend = turnOf(heading, next);
-    heading = next;
+  for (let i = 0; i < bends.length; i++) {
+    const bend = bends[i];
     if (Math.abs(bend) > 2 / 50 && (way === 0 || Math.sign(bend) === way)) {
       way = Math.sign(bend);
       turned += bend;
-      ends = s;
+      ends = STEP * (i + 1);
       calm = 0;
     } else if (way !== 0) {
       calm += 2;
@@ -94,18 +110,20 @@ function cornerFrom(line, d, most) {
   return { turned, ends };
 }
 
-/** How far the road turns against `way` over `metres` from `d`: a bend the other way coming. */
-function against(line, d, metres, way) {
-  let heading = line.headingAt(d);
+/** How far the road turns against `way` over the first `metres` of `bends`: a bend the other way coming. */
+function against(bends, metres, way) {
   let turned = 0;
-  for (let s = 2; s <= metres; s += 2) {
-    const next = line.headingAt(d + s);
-    const bend = turnOf(heading, next) * way;
+  const n = Math.floor(metres / STEP);
+  for (let i = 0; i < n; i++) {
+    const bend = bends[i] * way;
     if (bend < 0) turned -= bend;
-    heading = next;
   }
   return turned;
 }
+
+/** How far on a rival looks for the corner it is coming to, and for its end, in metres. */
+const LOOKS_IN = 20;
+const LOOKS_OUT = 150;
 
 /** A random number from -1 to 1. */
 const noise = () => Math.random() * 2 - 1;
@@ -164,21 +182,27 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
   const dt = objects.dt;
   for (const kart of objects) {
     // A kart a player is driving is theirs, until it has finished a course: the game pulls it up for them.
-    const done = kart.get(k.course) > 0 && kart.get(k.finished) > 0;
+    const onCourse = kart.get(k.course) > 0;
+    const done = onCourse && kart.get(k.finished) > 0;
     if (kart.get(k.human) !== 0 && !done) continue;
     // Its road stays loaded however far off the players are: else physics stops for it 1.1 km from all of them.
-    if (kart.get(k.course) > 0) pw.keepLoaded(kart, KEPT);
-    const near = placeOn(kart);
+    if (onCourse) pw.keepLoaded(kart, KEPT);
+    const at = kart.get(position);
+    const near = placeOn(kart, at);
     if (near === null) continue;
     const line = near.line;
-    const at = kart.get(position);
-    const rot = kart.get(rotation);
-    const forward = pw.rotateVector([0, 0, -1], rot);
-    const right = pw.rotateVector([1, 0, 0], rot);
+    const { forward, right } = axesOf(kart.get(rotation));
     const speed = kart.get(k.speed);
+    const drifting = kart.get(k.driftDir);
+    const lapsed = kart.get(r.lapse);
+    // How far on a loop comes round to where it began: never, on a road with ends.
+    const round = line.closed ? line.length : Infinity;
 
-    const grip = kart.get(r.cornerGrip);
-    const corner = lookAlong(line, near.d, 20, 2, grip);
+    // The road ahead, as far as anything below asks: the corner coming up, the braking for it, a bend after it.
+    const reach = 8 + Math.max(0, speed) * 1.6;
+    const beyond = 1.5 * Math.max(speed, 0) + 10;
+    const bends = line.bends(near.d, Math.max(LOOKS_IN, reach, beyond));
+    const corner = turnedOver(bends, LOOKS_IN);
 
     // Where to aim: a point ahead along the centre line, its lane to the right, moved toward the inside
     // of the corner coming up by as much as it likes to cut corners.
@@ -189,12 +213,11 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
     // Never nearer the road's edge than a kart's half width and a bit.
     const wide = Math.max(0.5, line.halfAt(dAim) - 1);
     // With nothing in its slot, over to a feed sack coming up instead.
-    const sack = kart.get(k.course) > 0 && !done && kart.get(slot) === 0 && kart.get(k.driftDir) === 0
-      ? laneForSack(field.standing, near.d, near.offset, line.closed ? line.length : Infinity) : null;
-    const liked = clamp(sack ?? kart.get(r.lane) + kart.get(r.cutCorners) * clamp(corner.turned / 1.2, -1, 1), -wide, wide);
+    const sack = onCourse && !done && drifting === 0 && kart.get(slot) === 0 ? laneForSack(field.standing, near.d, near.offset, round) : null;
+    const liked = clamp(sack ?? kart.get(r.lane) + kart.get(r.cutCorners) * clamp(corner / 1.2, -1, 1), -wide, wide);
     // But not where a hazard will be when it gets there, unless it isn't looking.
-    const clear = kart.get(k.course) > 0 && !done && kart.get(r.lapse) === 0
-      ? laneClear(hazards.list, hazards.clock, { d: near.d, offset: near.offset, speed, lane: liked, length: line.closed ? line.length : Infinity, half: line.halfAt })
+    const clear = onCourse && !done && lapsed === 0
+      ? laneClear(hazards.list, hazards.clock, { d: near.d, offset: near.offset, speed, lane: liked, length: round, half: line.halfAt })
       : { lane: liked, most: Infinity };
     const lane = clear.lane;
     const aimAt = [p[0] - hz * lane, p[1], p[2] + hx * lane];
@@ -203,7 +226,7 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
     const along = to[0] * forward[0] + to[1] * forward[1] + to[2] * forward[2];
     // Unsteady hands: an error that wanders slowly, pulled back toward none, and further with mud in its face.
     const muddy = kart.get(splat);
-    const toHazard = muddy > 0 ? Math.min(...hazards.list.map((h) => metresTo(h, near.d, line.closed ? line.length : Infinity) ?? Infinity)) : Infinity;
+    const toHazard = muddy > 0 ? Math.min(...hazards.list.map((h) => metresTo(h, near.d, round) ?? Infinity)) : Infinity;
     const hands = handsOf(muddy, toHazard);
     let shake = kart.get(r.shake);
     shake += -shake * 1.2 * dt + kart.get(r.wobble) * hands.wanders * 0.25 * Math.sqrt(dt) * noise();
@@ -223,15 +246,16 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
         if (Math.abs(side) < 3.5 && Math.abs(front) < 2.5) angle += barge * 0.5 * Math.sign(side) * (1 - Math.abs(side) / 3.5);
       }
     }
-    let steer = clamp(angle * kart.get(r.steering), -1, 1);
+    const steering = kart.get(r.steering);
+    let steer = clamp(angle * steering, -1, 1);
 
     // A mistake now and then, once the race is on: for a moment it stops reading the corners ahead
     // (and brakes late), or, in a drift, lets it go early.
     const racing = kart.get(k.clock) >= kart.get(k.startDelay);
-    let lapse = Math.max(0, kart.get(r.lapse) - dt);
+    let lapse = Math.max(0, lapsed - dt);
     let fluffDrift = false;
     if (racing && lapse === 0 && Math.random() < (kart.get(r.mistakes) / 60) * dt) {
-      if (kart.get(k.driftDir) !== 0) fluffDrift = true;
+      if (drifting !== 0) fluffDrift = true;
       else lapse = 0.6 + Math.random() * 0.8;
     }
 
@@ -243,18 +267,10 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
     // With mud in its face it eases off, though never in a boost.
     const boosts = kart.get(k.boost) > 0;
     const pace = kart.get(k.topSpeed) * kart.get(r.pace) * (boosts ? 1 : hands.eases) + (boosts ? kart.get(k.boostSpeed) : 0);
-    let limit = Infinity;
-    const reach = 8 + Math.max(0, speed) * 1.6;
-    const step = 2;
-    let heading = line.headingAt(near.d);
-    for (let s = step; lapse === 0 && s <= reach; s += step) {
-      const next = line.headingAt(near.d + s);
-      const radius = step / Math.max(Math.abs(turnOf(heading, next)), 1e-4);
-      limit = Math.min(limit, Math.sqrt(grip * radius + 2 * brakeRate * Math.max(0, s - step)));
-      heading = next;
-    }
+    const driftMinSpeed = kart.get(k.driftMinSpeed);
+    let limit = lapse === 0 ? carriedOver(bends, reach, kart.get(r.cornerGrip), brakeRate) : Infinity;
     // It brakes for a hazard as it does for the road.
-    limit = Math.min(Math.max(limit, kart.get(k.driftMinSpeed) + 1), clear.most);
+    limit = Math.min(Math.max(limit, driftMinSpeed + 1), clear.most);
 
     // Over a course's finish: on to its own place along the road beyond, the first home furthest, and stop.
     let toPark = Infinity;
@@ -268,13 +284,15 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
     }
     // Stopped short, behind another, it stays there. How fast it really goes, whichever way it faces: hit on the
     // line, it crosses it backwards, and has its spin to finish first.
-    const v = kart.rigidBody.velocity;
-    if (done && (toPark < 1 || (Math.hypot(v[0], v[2]) < 0.5 && kart.get(spun) === 0))) kart.set(k.parked, 1);
+    if (done) {
+      const v = kart.rigidBody.velocity;
+      if (toPark < 1 || (Math.hypot(v[0], v[2]) < 0.5 && kart.get(spun) === 0)) kart.set(k.parked, 1);
+    }
 
     // The road's rules, where rivals obey them (systems/signals.ts: free roam, by the design's proposal):
     // stop before a red light, or an amber it can stop for; slow right down over a stop or give-way line.
     let held = false;
-    if (kart.get(k.course) === 0 && rivalsObey()) {
+    if (!onCourse && rivalsObey()) {
       const line = lineAhead(at, forward, speed, brakeRate);
       if (line !== null) {
         limit = Math.min(limit, line.cap);
@@ -286,37 +304,34 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
     // the road keeps turning the same way. Only with the kart already steering into that corner and lined
     // up with the road, so a drift never starts while it is still catching the last one; and, before a bend
     // the other way, let go early enough that the mini-turbo is spent before it.
-    const drifting = kart.get(k.driftDir);
-    const [nx, nz] = line.headingAt(near.d);
-    const lined = Math.abs(turnOf(flat(forward), [nx, nz])) < 0.3;
     let drift = 0, carve = 1;
     if (drifting !== 0) {
-      const still = lookAlong(line, near.d, 16, 2, grip).turned * drifting;
+      const still = turnedOver(bends, 16) * drifting;
       // In a drift the stick tightens or opens it: tighten when the aim point is further inside. Let go as
       // the road straightens, if it is opened all the way and still nearing the road's edge (it can only open
       // so far), or in
       // time for a bend the other way, so the mini-turbo is spent before it.
-      const tighten = clamp(drifting * angle * kart.get(r.steering), -1, 1);
-      const turnBack = against(line, near.d, 1.5 * Math.max(speed, 0) + 10, drifting) > 0.5;
+      const tighten = clamp(drifting * angle * steering, -1, 1);
+      const turnBack = against(bends, beyond, drifting) > 0.5;
       const giveUp = tighten < -0.95 && Math.abs(near.offset) > 4;
       drift = still > 0.3 && !giveUp && !turnBack && !fluffDrift ? 1 : 0;
       if (done) drift = 0;
       if (drift) steer = tighten * drifting;
       // A drift carves tighter than grip alone, so it can carry a little more speed.
       if (drift) carve = 1.1;
-    } else if (!done && lined && Math.abs(steer) > 0.35 && speed > kart.get(k.driftMinSpeed) + 3) {
-      const whole = cornerFrom(line, near.d, 150);
+    } else if (!done && Math.abs(steer) > 0.35 && speed > driftMinSpeed + 3 && Math.abs(turnOf(flat(forward), line.headingAt(near.d))) < 0.3) {
+      const whole = cornerOf(line.bends(near.d, LOOKS_OUT));
       const way = Math.sign(whole.turned);
       // Long enough to hold to the first sparks at least, from about where it would start to where it
       // must let go: the corner's end, or well before it if a bend the other way follows straight on.
-      const next = lookAlong(line, near.d + whole.ends, 25, 2.5, grip);
-      const letGo = next.turned * way < -0.5 ? whole.ends - 1.5 * speed - 10 : whole.ends;
+      const next = turnedFrom(line, near.d + whole.ends, 25, 2.5);
+      const letGo = next * way < -0.5 ? whole.ends - 1.5 * speed - 10 : whole.ends;
       const lasts = Math.max(0, letGo - 4) / Math.max(speed, 1);
       if (
         Math.abs(whole.turned) > kart.get(r.driftTurn) &&
         lasts > kart.get(k.tierBlue) + 0.2 &&
         way === Math.sign(steer) &&
-        corner.turned * way > 0.25 &&
+        corner * way > 0.25 &&
         !(dev.enabled && dev.noDrift)
       ) {
         drift = 1;
@@ -333,19 +348,20 @@ pw.registerSystem("rivals", { includeComponents: ["kart", "rival", "rigid_body"]
     const brake = speed > limit + 1 ? clamp((speed - limit) * 0.4, 0, 1) : speed > target + 1 ? EASE : 0;
 
     // Lost: stopped, or a long way off the road, for too long once the race is on.
-    let stuck = kart.get(r.stuck);
-    stuck = racing && !held && !done && (Math.abs(speed) < 1 || near.off > 9) ? stuck + dt : 0;
+    const wasStuck = kart.get(r.stuck);
+    let stuck = racing && !held && !done && (Math.abs(speed) < 1 || near.off > 9) ? wasStuck + dt : 0;
     const respawn = stuck > kart.get(r.stuckAfter) ? 1 : 0;
     if (respawn) stuck = 0;
 
     kart.set(k.steerAsk, steer);
     kart.set(k.gasAsk, gas);
-    kart.set(k.brakeAsk, brake);
-    kart.set(k.driftAsk, drift);
-    kart.set(k.respawnAsk, respawn);
-    kart.set(r.stuck, stuck);
+    // The rest seldom change, and a look costs less than a write.
+    if (kart.get(k.brakeAsk) !== brake) kart.set(k.brakeAsk, brake);
+    if (kart.get(k.driftAsk) !== drift) kart.set(k.driftAsk, drift);
+    if (kart.get(k.respawnAsk) !== respawn) kart.set(k.respawnAsk, respawn);
+    if (wasStuck !== stuck) kart.set(r.stuck, stuck);
     kart.set(r.wanted, target);
     kart.set(r.shake, shake);
-    kart.set(r.lapse, lapse);
+    if (lapsed !== lapse) kart.set(r.lapse, lapse);
   }
 });

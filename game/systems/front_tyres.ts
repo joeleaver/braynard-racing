@@ -9,6 +9,7 @@
 //
 // Runs in `react`, after the steer has been asked and the wheels have rolled.
 const lockOf = pw.field("kart", "wheelSteerLock");
+const turned = pw.field("kart_build", "turned");
 const steers = pw.field("wheel", "steers");
 const rotation = pw.quat("transform", "rotation");
 const SLOTS = [1, 2, 3, 4].map((i) => ({
@@ -37,6 +38,11 @@ pw.registerSystem("front tyres", { phase: "react", includeComponents: ["kart", "
     const lock = (kart.get(lockOf) * Math.PI) / 180;
     const steer = kart.vehicle.steer;
     const held = lock > 0 ? Math.max(-lock, Math.min(lock, steer)) : steer;
+    // Within its lock, and every tyre already as it hangs: nothing to draw.
+    const past = held === steer ? 0 : 1;
+    const was = kart.get(turned);
+    if (past === 0 && was === 0) continue;
+    if (was !== past) kart.set(turned, past);
     for (const slot of SLOTS) {
       const wheel = kart.get(slot.wheel);
       if (wheel === null || !wheel.exists || !wheel.get(steers)) continue;

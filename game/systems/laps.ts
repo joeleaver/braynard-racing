@@ -39,27 +39,32 @@ const arrowOf = (angle) => Math.sign(angle) * (Math.abs(angle) < 0.87 ? 1 : Math
 
 pw.registerSystem("laps", { phase: "react", includeComponents: ["kart", "rigid_body"] }, ({ objects }) => {
   const dt = objects.dt;
+  // Every kart with what it is placed by: { kart, course, finished, progress, place }, the numbers as its card keeps
+  // them (32 bits), so that two karts as good as level are placed as the card says.
   const field = [];
   for (const kart of objects) {
-    field.push(kart);
     // The race clock runs only in a race; the lobby and the results hold it.
     const racing = kart.get(R.phase) === RACING;
     const clock = kart.get(R.clock) + (racing ? dt : 0);
     kart.set(R.clock, clock);
-    const near = placeOn(kart);
+    const at = kart.get(position);
+    const near = placeOn(kart, at);
+    let progress = kart.get(R.progress);
+    const finished = kart.get(R.finished);
+    const placed = { kart, course: kart.get(R.course), finished, progress, place: kart.get(R.place) };
+    field.push(placed);
     if (near === null) continue;
     const { line, start, lap: lapLong, course } = near;
-    const at = kart.get(position);
 
-    let progress = kart.get(R.progress);
     const last = kart.get(R.lastT);
     const laps = kart.get(R.laps);
     const time = kart.get(R.raceTime);
-    const finished = kart.get(R.finished);
     // Off a course's road, it goes no further round until it is back on it.
     const off = course !== null && last >= 0 && finished === 0 && near.off > line.halfAt(near.d) + VERGE;
-    const lost = off && racing ? kart.get(R.lost) + dt : 0;
-    kart.set(R.lost, lost);
+    // Most of what follows seldom changes, and a look costs less than a write.
+    const wasLost = kart.get(R.lost);
+    const lost = off && racing ? wasLost + dt : 0;
+    if (lost !== wasLost) kart.set(R.lost, lost);
     const d = off ? last * line.length : near.d;
     if (last < 0) {
       // On the grid: just behind the line counts as a little short of no way round at all.
@@ -81,25 +86,34 @@ pw.registerSystem("laps", { phase: "react", includeComponents: ["kart", "rigid_b
       kart.set(R.lastLap, lap);
       if (kart.get(R.bestLap) === 0 || lap < kart.get(R.bestLap)) kart.set(R.bestLap, lap);
       kart.set(R.lapStart, time);
-      if (lapsDone >= laps) kart.set(R.finished, time);
+      if (lapsDone >= laps) {
+        kart.set(R.finished, time);
+        placed.finished = Math.fround(time);
+      }
     }
     kart.set(R.progress, progress);
+    placed.progress = Math.fround(progress);
     kart.set(R.lastT, d / line.length);
     if (racing && finished === 0 && clock >= kart.get(R.startDelay)) kart.set(R.raceTime, time + dt);
     if (course !== null) {
       const along = (progress - lapsDone) * lapLong + start;
-      kart.set(R.checks, lapsDone >= laps ? course.checkpoints.length : course.checkpoints.filter((c) => c <= along).length);
+      let checks = 0;
+      for (const c of course.checkpoints) if (lapsDone >= laps || c <= along) checks += 1;
+      if (kart.get(R.checks) !== checks) kart.set(R.checks, checks);
       const turn = line.turnAhead(d, TURN_SHOWS);
-      kart.set(R.turn, turn === null ? 0 : arrowOf(turn.angle));
-      kart.set(R.turnIn, turn === null ? 0 : turn.in);
+      const arrow = turn === null ? 0 : arrowOf(turn.angle);
+      const turnIn = turn === null ? 0 : turn.in;
+      if (kart.get(R.turn) !== arrow) kart.set(R.turn, arrow);
+      if (kart.get(R.turnIn) !== turnIn) kart.set(R.turnIn, turnIn);
     }
 
     // Rolled: how far the kart's own up has tipped from the world's.
-    const [qx, , qz] = kart.get(rotation);
-    const upright = 1 - 2 * (qx * qx + qz * qz);
+    const q = kart.get(rotation);
+    const upright = 1 - 2 * (q[0] * q[0] + q[2] * q[2]);
     const rolled = upright < Math.cos((kart.get(R.rollTilt) * Math.PI) / 180);
-    let penalty = kart.get(R.penalty);
-    let rolledFor = kart.get(R.rolledFor);
+    const wasPenalty = kart.get(R.penalty), wasRolledFor = kart.get(R.rolledFor);
+    let penalty = wasPenalty;
+    let rolledFor = wasRolledFor;
     let penaltyServed = false;
     if (penalty > 0) {
       if (!rolled) penalty = 0;
@@ -112,8 +126,8 @@ pw.registerSystem("laps", { phase: "react", includeComponents: ["kart", "rigid_b
       rolledFor = 0;
     }
     if (!rolled) rolledFor = 0;
-    kart.set(R.penalty, penalty);
-    kart.set(R.rolledFor, rolledFor);
+    if (penalty !== wasPenalty) kart.set(R.penalty, penalty);
+    if (rolledFor !== wasRolledFor) kart.set(R.rolledFor, rolledFor);
 
     // Back on the road: below the world (or a course's road), lost, asked for, or a rolled kart's penalty served.
     const [x, y, z] = line.at(d);
@@ -136,15 +150,15 @@ pw.registerSystem("laps", { phase: "react", includeComponents: ["kart", "rigid_b
 
   // Places: finished karts by when they finished, then the rest by how far round they are. A race on the
   // county's roads is placed apart from the karts roaming round it.
-  for (const on of new Set(field.map((kart) => kart.get(R.course)))) {
-    const racers = field.filter((kart) => kart.get(R.course) === on);
+  for (const on of new Set(field.map((f) => f.course))) {
+    const racers = field.filter((f) => f.course === on);
     racers.sort((a, b) => {
-      const fa = a.get(R.finished);
-      const fb = b.get(R.finished);
-      if (fa > 0 || fb > 0) return fa > 0 && fb > 0 ? fa - fb : fa > 0 ? -1 : 1;
-      return b.get(R.progress) - a.get(R.progress);
+      if (a.finished > 0 || b.finished > 0) return a.finished > 0 && b.finished > 0 ? a.finished - b.finished : a.finished > 0 ? -1 : 1;
+      return b.progress - a.progress;
     });
-    racers.forEach((kart, i) => kart.set(R.place, i + 1));
+    racers.forEach((f, i) => {
+      if (f.place !== i + 1) f.kart.set(R.place, i + 1);
+    });
   }
 });
 

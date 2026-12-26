@@ -11,6 +11,7 @@
 // Runs first in `act`, after systems/race.ts has read the race's phase.
 import { race, seats, host, LOBBY } from "./state";
 import { RACERS } from "../data/racers";
+import { put } from "./put";
 
 const S = pw.component("seat");
 const here = S.property("here");
@@ -34,18 +35,18 @@ pw.registerSystem("seats", { includeComponents: ["seat", "controls"], events: ["
   for (const seat of objects) {
     const present = seat.get(stick) !== null;
     if (!present) {
-      seat.set(entered, 0);
-      seat.set(picked, 0);
-      seat.set(ready, 0);
+      put(seat, entered, 0);
+      put(seat, picked, 0);
+      put(seat, ready, 0);
     }
-    seat.set(here, present ? 1 : 0);
+    put(seat, here, present ? 1 : 0);
     // In the open world there is no title or lobby to come past: being here is being in.
-    if (present && race.roam) seat.set(entered, 1);
+    if (present && race.roam) put(seat, entered, 1);
     // The name the player goes by is theirs, in their save: whoever sits here shows theirs.
     const saved = present ? pw.save(seat.get(player)).get("name", "") : "";
     const called = typeof saved === "string" ? saved : "";
-    if (seat.get(name) !== called) seat.set(name, called);
-    seats.set(seat.get(player), { here: present, entered: seat.get(entered) === 1, picked: seat.get(picked), ready: seat.get(ready) === 1, name: called, object: seat });
+    put(seat, name, called);
+    seats.set(seat.get(player), { here: present, entered: present && seat.get(entered) === 1, picked: present ? seat.get(picked) : 0, ready: present && seat.get(ready) === 1, name: called, object: seat });
   }
   for (const e of events) {
     const s = seats.get(e.seat);
@@ -103,7 +104,7 @@ pw.registerSystem("seats", { includeComponents: ["seat", "controls"], events: ["
       s.object.set(ready, 0);
     }
   }
-  for (const seat of objects) seat.set(countdown, allReady && left > 0 ? left : 0);
+  for (const seat of objects) put(seat, countdown, allReady && left > 0 ? left : 0);
 });
 
 // After the race rules: the phase and the host, copied onto each seat for the screens.
@@ -114,7 +115,7 @@ pw.registerSystem("seats show", { phase: "react", includeComponents: ["seat"] },
   const boss = host();
   for (const seat of objects) {
     // In a race on the county's roads it is that race's (systems/road_race.ts).
-    if (seat.get(raceCourse) === 0) seat.set(phase, race.phase);
-    seat.set(hostOf, boss);
+    if (seat.get(raceCourse) === 0) put(seat, phase, race.phase);
+    put(seat, hostOf, boss);
   }
 });

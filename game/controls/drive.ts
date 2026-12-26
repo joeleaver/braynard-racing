@@ -21,6 +21,8 @@ pw.defineControls("drive", {
   stationBack: pw.button(["key:,", "key:<", "pad:dpad-left"]),
   radioUp: pw.button(["key:=", "key:+", "pad:dpad-up"]),
   radioDown: pw.button(["key:-", "key:_", "pad:dpad-down"]),
+  // The kart's lamps, on or off (systems/headlights.ts); left alone they see to themselves.
+  lamps: pw.button(["key:l", "pad:left-stick-press"]),
   // Testing: the dev menu, and the free camera it flies (systems/dev.ts).
   dev: pw.button(["key:`", "key:f1", "pad:right-stick-press"]),
   look: pw.stick(["pad:right-stick"]),

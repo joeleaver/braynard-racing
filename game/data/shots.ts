@@ -15,7 +15,15 @@
 //
 // Places are in metres, measured from the camera's parent: in the line-up that is Stage, where +X is the picture's
 // right and +Z comes toward the camera (workspace/promo/notes.md has who stands where).
-export const LISTS = {
+import type { Vec3 } from "./shapes";
+
+/** What a camera does at one moment of a shot: how long after the cut, where it stands, what it looks at, and its lens in degrees. */
+export type ShotKey = [after: number, eye: Vec3, look: Vec3, lens: number];
+export type Shot = { name: string; at: number; keys: ShotKey[]; rest?: [start: boolean, end: boolean]; open?: number; lamp?: number };
+export type Sway = { move: Vec3; every: number };
+export type ShotList = { clock?: [card: string, value: string]; shots: Shot[]; after?: Sway };
+
+export const LISTS: Record<string, ShotList> = {
   "Line-up": {
     clock: ["song_player", "beat"],
     shots: [

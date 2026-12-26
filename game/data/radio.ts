@@ -5,13 +5,15 @@
 // To add a song: import its file as a sound called "Radio: <title>" that plays on the station's bus, and
 // add its title and length here. Nothing else changes.
 
+type Station = { id: string; name: string; bus: string; dj: string; songs: [title: string, seconds: number][] };
+
 /**
  * The stations, in the order the d-pad steps through them. `id` is what a save keeps, so it never changes;
  * `bus` is the station's own bus in the game's mix, under "Radio"; `dj` is the DJ's picture in the library,
  * "" while there isn't one. Each song is its title and its length in seconds (the engine doesn't tell game
  * code when a sound ends).
  */
-export const STATIONS = [
+export const STATIONS: Station[] = [
   {
     id: "bpm-104", name: "BPM 104.1", bus: "Radio BPM", dj: "DJ Strut",
     songs: [
@@ -97,16 +99,16 @@ export const CARD_FOR = 3;
 export const VOLUME_STEPS = 10;
 
 /** A song's sound in the library. */
-export const soundOf = (title) => `Radio: ${title}`;
+export const soundOf = (title: string) => `Radio: ${title}`;
 
 /** The place in STATIONS of the station with this id; the first for an id there isn't. */
-export const stationAt = (id) => Math.max(0, STATIONS.findIndex((s) => s.id === id));
+export const stationAt = (id: string) => Math.max(0, STATIONS.findIndex((s) => s.id === id));
 
 /** The volume one press up (`by` 1) or down (`by` -1) from `v`, on whole steps from 0 to 1. */
-export const volumeStep = (v, by) => Math.max(0, Math.min(VOLUME_STEPS, Math.round(v * VOLUME_STEPS) + by)) / VOLUME_STEPS;
+export const volumeStep = (v: number, by: number) => Math.max(0, Math.min(VOLUME_STEPS, Math.round(v * VOLUME_STEPS) + by)) / VOLUME_STEPS;
 
 /** A repeatable stream of numbers from 0 up to 1, from two whole numbers (mulberry32). */
-function numbers(a, b) {
+function numbers(a: number, b: number): () => number {
   let s = (Math.imul(a + 1, 0x9e3779b1) ^ Math.imul(b + 1, 0x85ebca6b)) >>> 0;
   return () => {
     s = (s + 0x6d2b79f5) >>> 0;
@@ -117,7 +119,7 @@ function numbers(a, b) {
 }
 
 /** Station `station`'s songs shuffled for their `round`-th time through, as places in its list. */
-function shuffled(station, round) {
+function shuffled(station: number, round: number): number[] {
   const order = STATIONS[station].songs.map((_, i) => i);
   const next = numbers(station, round);
   for (let i = order.length - 1; i > 0; i--) {
@@ -131,7 +133,7 @@ function shuffled(station, round) {
  * The `n`-th song a station plays (from 0), as a place in its list. Every song plays once before any plays
  * again, each time through is in a new order, and a song never follows itself.
  */
-export function songAt(station, n) {
+export function songAt(station: number, n: number): number {
   const count = STATIONS[station].songs.length;
   const round = Math.floor(n / count);
   // One or two songs can only take turns.

@@ -21,8 +21,8 @@ const S = pw.component("seat");
 const raceCourse = S.property("raceCourse");
 const heard = S.property("raceHeard");
 const player = pw.field("controls", "player");
-let song = null;
-let playing = null;
+let song: PwSound | null = null;
+let playing: PwPlaying | null = null;
 
 // Before the song starts, a tick or more: a player is in the race from the tick they start it.
 pw.registerSystem("who hears the race song", { phase: "react", includeComponents: ["seat", "controls"] }, ({ objects }) => {

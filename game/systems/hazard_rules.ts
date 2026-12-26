@@ -6,17 +6,30 @@
 // (`hazardClock` on the road_race card), so where it will be when a kart gets there is known. Lanes are metres right
 // of the course's line. A hazard is an entry of a course's `hazards` (data/courses.ts): { kind, d (metres along the
 // line), and for mud `to` (where it ends) and `side` (1 the right half of the road, -1 the left) }.
+import type { Hazard, Vec3 } from "../data/shapes";
 import { COWS, HOIST, MUD_SHORT } from "../data/hazards";
 
-const mod = (v, by) => ((v % by) + by) % by;
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+/** A cow's leap, told of at `leapFrom`. */
+export type Leap = { at: number; from: number; to: number; went: number };
+/** The last leap of each cow, by cow; none for one that hasn't leapt. */
+type Leaps = readonly (Leap | undefined)[];
+/** Where a cow of the file is, told of at `fileAt`. */
+export type Cow = { lane: number; up: number; out: boolean; ahead: number | null };
+/** A hazard as it stands in a race: with the cows' last leaps, if any has. */
+export type LiveHazard = Hazard & { leapt?: Leaps };
+/** Something as a box on the road, told of at `meets`. */
+export type RoadBox = { at: readonly number[]; across: readonly number[]; half: number[]; high: number };
+type KartBox = { at: readonly number[]; forward: readonly number[]; right: readonly number[] };
+
+const mod = (v: number, by: number) => ((v % by) + by) % by;
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /**
  * Where a cow that has leapt ({ at (the clock then), from, to }, metres right of its place in the file) is at `clock`:
  * { aside, up }, in metres, if no cow is in its way. It comes down, stands a moment, and is back in its place by trotting
  * after it, or, ahead of it, by waiting for it.
  */
-export function leapAt(leapt, clock) {
+export function leapAt(leapt: Omit<Leap, "went"> | undefined, clock: number): { aside: number; up: number } {
   const t = clock - (leapt?.at ?? 0);
   if (!(leapt?.at > 0) || t < 0) return { aside: 0, up: 0 };
   const { from, to } = leapt, u = Math.min(1, t / COWS.air);
@@ -30,7 +43,7 @@ export function leapAt(leapt, clock) {
 
 /** Half of the round the file walks, in metres: a cow's place goes from this far right to this far left, and round again, unseen. */
 const ROUND = (COWS.count * COWS.apart) / 2;
-const placeOf = (i, clock) => ROUND - mod(clock * COWS.speed + i * COWS.apart, 2 * ROUND);
+const placeOf = (i: number, clock: number) => ROUND - mod(clock * COWS.speed + i * COWS.apart, 2 * ROUND);
 
 /**
  * Where every cow of the file is at `clock`, having last leapt as `leapts` says (by cow, from 0; none for one that
@@ -38,10 +51,10 @@ const placeOf = (i, clock) => ROUND - mod(clock * COWS.speed + i * COWS.apart, 2
  * first) }]. All walk right to left, round and round. None comes nearer the one in front than `COWS.near`: it waits
  * for it, or is crowded back by it.
  */
-export function fileAt(clock, leapts = []) {
-  const file = Array(COWS.count);
+export function fileAt(clock: number, leapts: Leaps = []): Cow[] {
+  const file: Cow[] = Array(COWS.count);
   // The first is the one whose place is furthest left; each after it has the number before.
-  let i = 0, place = placeOf(0, clock), ahead = null;
+  let i = 0, place = placeOf(0, clock), ahead: number | null = null;
   for (let n = 1; n < COWS.count; n++) if (placeOf(n, clock) < place) place = placeOf((i = n), clock);
   for (let n = 0; n < COWS.count; n++, place += COWS.apart) {
     const { aside, up } = leapAt(leapts[i], clock);
@@ -55,7 +68,7 @@ export function fileAt(clock, leapts = []) {
 }
 
 /** Where cow `i` (from 0) is at `clock`, as `fileAt` says. */
-export const cowAt = (i, clock, leapts = []) => fileAt(clock, leapts)[i];
+export const cowAt = (i: number, clock: number, leapts: Leaps = []) => fileAt(clock, leapts)[i];
 
 /** A cow that comes down this far from a kart's middle, in metres, is clear of it and of the view of whoever follows it. */
 const CLEARS = COWS.long + 0.6;
@@ -67,12 +80,12 @@ const CLEARS = COWS.long + 0.6;
  * is, or a kart that won't go has kept it so long that it wouldn't be home before its place comes round again. By the
  * sheds, well off the road, neither may do: then it makes for home.
  */
-export function leapFrom(i, clock, leapts, past) {
+export function leapFrom(i: number, clock: number, leapts: Leaps, past: number): Leap {
   const { lane } = cowAt(i, clock, leapts), kart = lane + past, place = placeOf(i, clock);
   // Its place as it comes down.
   const then = place - COWS.speed * COWS.air, room = COWS.shed - COWS.long;
   const file = fileAt(clock + COWS.air, leapts), { ahead } = file[i];
-  const landing = (went) => {
+  const landing = (went: number) => {
     let to = clamp(kart + went * COWS.leaps, -room, room);
     if (went < 0 && ahead !== null) to = Math.max(to, file[ahead].lane + COWS.near);
     // It trots at twice the file's speed, and is home once the one behind it can be.
@@ -88,13 +101,13 @@ export function leapFrom(i, clock, leapts, past) {
 }
 
 /** How far into its turn the bale on `side` (-1 left, 1 right) is at `clock`, in seconds. */
-const turnOfBale = (side, clock) => mod(clock + (side > 0 ? 0 : HOIST.every / 2), HOIST.every);
+const turnOfBale = (side: number, clock: number) => mod(clock + (side > 0 ? 0 : HOIST.every / 2), HOIST.every);
 
 /** Whether the bale on `side`, which struck a kart at `struck` (0 for not), is still in the turn it did that in. */
-export const springing = (side, clock, struck) => struck > 0 && clock >= struck && clock - struck < HOIST.every - turnOfBale(side, struck);
+export const springing = (side: number, clock: number, struck: number) => struck > 0 && clock >= struck && clock - struck < HOIST.every - turnOfBale(side, struck);
 
 /** Where the bale on `side` is at `clock`, having last struck a kart at `struck`: { up (metres from the road to its bottom), swing (metres to its side) }. */
-export function baleAt(side, clock, struck = 0) {
+export function baleAt(side: number, clock: number, struck = 0): { up: number; swing: number } {
   if (springing(side, clock, struck)) {
     // Off the kart it springs back up, and hangs there until its next turn.
     const from = baleAt(side, struck).up, left = Math.max(0, 1 - (clock - struck) / HOIST.springs);
@@ -110,10 +123,10 @@ export function baleAt(side, clock, struck = 0) {
 }
 
 /** Whether the bale on `side` starts to creak, or lands, in the `dt` seconds up to `clock`. */
-export function baleDoes(side, clock, dt) {
+export function baleDoes(side: number, clock: number, dt: number) {
   const t = turnOfBale(side, clock);
   // A hair after, so a moment that falls right on a tick counts once, however the sums round.
-  const passed = (at) => mod(t - at - 1e-4, HOIST.every) < dt;
+  const passed = (at: number) => mod(t - at - 1e-4, HOIST.every) < dt;
   return { creaks: passed(0), lands: passed(HOIST.creaks + HOIST.falls) };
 }
 
@@ -121,7 +134,7 @@ export function baleDoes(side, clock, dt) {
  * What of the road hazard `h` takes up at `clock`, for anyone driving through: [[from, to]], in lanes. `half` is half the road's width.
  * Cows are where they have leapt to (`h.leapt`, by cow, if any has); a bale that sprang up early is counted as if it hadn't.
  */
-export function takenBy(h, clock, half) {
+export function takenBy(h: LiveHazard, clock: number, half: number): number[][] {
   if (h.kind === "cows") {
     return fileAt(clock, h.leapt).filter((c) => c.out).map((c) => [c.lane - COWS.long, c.lane + COWS.long]);
   }
@@ -132,7 +145,7 @@ export function takenBy(h, clock, half) {
 }
 
 /** What of [-wide, wide] is left with `taken` gone from it, each made `by` wider both ways: [[from, to]], left to right. */
-export function openBeside(taken, wide, by = 0) {
+export function openBeside(taken: number[][], wide: number, by = 0): number[][] {
   let left = [[-wide, wide]];
   for (const [lo, hi] of taken) left = left.flatMap(([a, b]) => [[a, Math.min(b, lo - by)], [Math.max(a, hi + by), b]].filter(([p, q]) => q > p));
   return left;
@@ -154,7 +167,7 @@ const EASES = 5;
 const SLOWEST = 8;
 
 /** Metres from a kart at `d` to hazard `h`: 0 beside it, null once past it. `length` is a loop's, Infinity on a line with ends. */
-export function metresTo(h, d, length) {
+export function metresTo(h: Hazard, d: number, length: number): number | null {
   const long = (h.to ?? h.d) - h.d + TAIL;
   const past = length === Infinity ? d - h.d : mod(d - h.d, length);
   if (past >= 0 && past <= long) return 0;
@@ -168,8 +181,8 @@ export function metresTo(h, d, length) {
  * at `speed`; `half` answers half the road's width at a place on it. Gives { lane, most (the speed it may go: less than
  * it wants when it can't be across in time) }.
  */
-export function laneClear(hazards, clock, { d, offset, speed, lane, length, half }) {
-  let next = null;
+export function laneClear(hazards: LiveHazard[], clock: number, { d, offset, speed, lane, length, half }: { d: number; offset: number; speed: number; lane: number; length: number; half: (d: number) => number }): { lane: number; most: number } {
+  let next: { h: LiveHazard; ahead: number } | null = null;
   for (const h of hazards) {
     const ahead = metresTo(h, d, length);
     if (ahead !== null && ahead <= SEEN && (next === null || ahead < next.ahead)) next = { h, ahead };
@@ -181,7 +194,7 @@ export function laneClear(hazards, clock, { d, offset, speed, lane, length, half
   const there = ahead / v;
   const wide = road - 1;
   // Where its middle may be, if it gets there at `there`, give or take `slack`.
-  const openWithin = (slack) => {
+  const openWithin = (slack: number) => {
     if (h.kind === "mud") return openBeside(takenBy(h, clock, road), wide, ROOM_MUD);
     const from = Math.max(0, there - TAIL / v - slack), to = there + TAIL / v + slack;
     const looks = Math.ceil((to - from) / LOOKS);
@@ -212,14 +225,14 @@ const TALL = 1.2;
  * Whether a box on the road touches a kart: { at ([x, y, z], the middle of its foot), across (the way across the
  * road, [x, z]), half: [across, along], high }, and the kart { at (its foot), forward, right }. Over one, or under it, it doesn't.
  */
-export function meets(box, kart) {
+export function meets(box: RoadBox, kart: KartBox): boolean {
   const rise = kart.at[1] - box.at[1];
   if (rise > box.high || rise < -TALL) return false;
-  const flat = ([x, , z]) => { const n = Math.hypot(x, z) || 1; return [x / n, z / n]; };
+  const flat = ([x, , z]: readonly number[]) => { const n = Math.hypot(x, z) || 1; return [x / n, z / n]; };
   const dx = kart.at[0] - box.at[0], dz = kart.at[2] - box.at[2];
   const [ax, az] = box.across;
   const mine = [[ax, az], [-az, ax]], its = [flat(kart.right), flat(kart.forward)];
-  const reach = (sides, half, axis) => sides.reduce((sum, s, i) => sum + Math.abs(s[0] * axis[0] + s[1] * axis[1]) * half[i], 0);
+  const reach = (sides: number[][], half: number[], axis: number[]) => sides.reduce((sum, s, i) => sum + Math.abs(s[0] * axis[0] + s[1] * axis[1]) * half[i], 0);
   return [...mine, ...its].every((axis) => Math.abs(dx * axis[0] + dz * axis[1]) < reach(mine, box.half, axis) + reach(its, [WIDE, LONG], axis));
 }
 
@@ -227,7 +240,7 @@ export function meets(box, kart) {
  * What a cow or a falling bale (`box`) and a kart have to do with each other: nothing if they don't meet or the kart
  * isn't in the race ("clear"), and with one that nothing may hit for now, only that it gets out of the way ("dodges").
  */
-export function encounter(box, kart) {
+export function encounter(box: RoadBox, kart: KartBox & { on: boolean; safe: boolean }): "clear" | "dodges" | "hits" {
   if (!kart.on || !meets(box, kart)) return "clear";
   return kart.safe ? "dodges" : "hits";
 }
@@ -236,7 +249,7 @@ export function encounter(box, kart) {
  * The velocity of a kart a cow has shoved aside: slowed, and pushed across the road ([x, z], one long, to the right)
  * the way it was already past the cow's middle; dead in the middle, to the cow's tail, which is on its right.
  */
-export function shoved([x, y, z], across, past) {
+export function shoved([x, y, z]: readonly number[], across: readonly number[], past: number): Vec3 {
   const side = past < 0 ? -1 : 1;
   return [x * COWS.keeps + across[0] * side * COWS.shove, y, z * COWS.keeps + across[1] * side * COWS.shove];
 }

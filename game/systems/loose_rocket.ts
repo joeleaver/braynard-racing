@@ -6,7 +6,7 @@ import { bounced } from "./item_rules";
 import { isKart } from "./items_field";
 
 const L = pw.component("loose_item");
-const l = Object.fromEntries(["goingX", "goingZ", "falling", "bounces", "knocked"].map((n) => [n, L.property(n)]));
+const l: Record<string, PwField> = Object.fromEntries(["goingX", "goingZ", "falling", "bounces", "knocked"].map((n) => [n, L.property(n)]));
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
 
@@ -18,8 +18,8 @@ const WALL = 0.6;
 const GRAVITY = 18;
 
 /** Moves a rocket let go of `age` seconds ago on over one tick; false once it has bounced its last. */
-export function flyRocket(o, age, dt, physics) {
-  let going = [o.get(l.goingX), o.get(l.goingZ)];
+export function flyRocket(o: PwObject, age: number, dt: number, physics: PwPhysics): boolean {
+  let going: number[] = [o.get(l.goingX), o.get(l.goingZ)];
   if (age === 0) {
     const nose = pw.rotateVector([0, 0, -1], o.get(rotation));
     const flat = Math.hypot(nose[0], nose[2]) || 1;
@@ -64,7 +64,7 @@ const UP = 6;
 const TUMBLES = 14;
 
 /** Knocks a thing away along `way` ([x, y, z], one long). */
-export function knock(o, way) {
+export function knock(o: PwObject, way: readonly number[]) {
   o.set(l.knocked, RULES.knocked);
   o.set(l.goingX, way[0] * OFF);
   o.set(l.goingZ, way[2] * OFF);
@@ -73,7 +73,7 @@ export function knock(o, way) {
 }
 
 /** A thing knocked away over one tick, through whatever is there: it is out of the race. False once its tumble is over. */
-export function tumble(o, dt) {
+export function tumble(o: PwObject, dt: number): boolean {
   const left = o.get(l.knocked) - dt;
   if (left <= 0) return false;
   const falling = o.get(l.falling) + GRAVITY * dt;

@@ -10,8 +10,10 @@
 // precipitation.ts. A change of weather eases in (`sky.air`), so the whole sky turns together.
 //
 // Runs in `act`.
+import type { Quat } from "../data/shapes";
 import { dev, host } from "./state";
 import { sunColour } from "./light_colour";
+import type { Weather } from "./weathers";
 import { NO_WEATHER, TURN, WEATHERS, blend, weatherOf } from "./weathers";
 
 /** This tick's sky, for the systems after this one. `hour` is −1 in a scene with no Daylight card. */
@@ -42,21 +44,21 @@ export const sky = {
 };
 
 const W = pw.component("weather");
-const w = Object.fromEntries(
+const w: Record<string, PwField> = Object.fromEntries(
   ["kind", "was", "turn", "fill", "clearView", "overcastView", "fogView", "rainView", "snowView", "thins", "fogThins"].map((n) => [n, W.property(n)]),
 );
 const visibility = pw.field("fog", "visibility");
 const thins = pw.field("fog", "thins");
 const haze = pw.field("sky", "haze");
 
-const said = (events, what) => events.filter((e) => e.what === what && e.seat === host());
+const said = (events: readonly PwHeard[], what: string) => events.filter((e) => e.what === what && e.seat === host());
 
 /**
  * How much of the day's light there is with the sun `height` degrees up: all of it once the sun is about
  * 20° up. Below the horizon it keeps some, fading out by 12° down: the planet already hides the sun from
  * the ground, and that light is what the sky's twilight glow is scattered from.
  */
-function daylightShare(height) {
+function daylightShare(height: number) {
   if (height > 0) return Math.max(0.25, Math.min(1, Math.sin((height * Math.PI) / 180) * 3));
   return 0.25 * Math.max(0, 1 + height / 12) ** 2;
 }
@@ -85,7 +87,7 @@ pw.registerSystem("weather", { includeComponents: ["weather", "fog"], events: ["
 });
 
 const D = pw.component("daylight");
-const d = Object.fromEntries(
+const d: Record<string, PwField> = Object.fromEntries(
   ["hour", "speed", "nightRush", "sunrise", "sunset", "noonHeight", "facing", "lux", "nightLux", "width", "dayEV", "nightEV", "nightSky"].map((n) => [n, D.property(n)]),
 );
 const intensity = pw.field("light", "intensity");
@@ -97,7 +99,7 @@ const RAD = Math.PI / 180;
 const NIGHT_LAG = 1.4;
 
 /** q · r, both [x, y, z, w]. */
-export function mul(q, r) {
+export function mul(q: Quat, r: Quat): Quat {
   const [ax, ay, az, aw] = q;
   const [bx, by, bz, bw] = r;
   return [aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz];
@@ -105,7 +107,7 @@ export function mul(q, r) {
 
 /** The rotation that makes a directional light (shining along its −Z) come from `compass` degrees
  * clockwise from north, `height` degrees above the horizon. */
-export function lightFrom(compass, height) {
+export function lightFrom(compass: number, height: number): Quat {
   const yaw = (180 - compass) * RAD;
   const pitch = -height * RAD;
   return mul([0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)], [Math.sin(pitch / 2), 0, 0, Math.cos(pitch / 2)]);
@@ -165,7 +167,7 @@ pw.registerSystem("daylight", { includeComponents: ["daylight", "light"], events
 });
 
 /** 0 outside, rising to 1 at `peak` and back to 0, over `half` hours either side (wrapping at 24). */
-function around(hour, peak, half) {
+function around(hour: number, peak: number, half: number) {
   const off = Math.abs(((hour - peak + 36) % 24) - 12);
   return Math.max(0, 1 - off / half) ** 2;
 }

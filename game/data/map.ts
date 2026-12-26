@@ -2,6 +2,8 @@
 // height map and the road curves), so they never go stale: bake again when the ground or roads change.
 // A sheet is an image in the library and the square of the world it covers, north (−Z) up.
 // Design: Pimble, Braynard Racing/Design → "The map".
+import type { Vec2 } from "./shapes";
+
 export const SHEET = {
   image: "Map: Home Farm",
   x0: -800,
@@ -35,17 +37,17 @@ export const TURN_SHOWS = 500;
 // A crumb is packed as four letters, two for x and two for z, each 0–4095 across the sheet (half a
 // metre on a 2 km sheet), so a route fits one text field.
 const ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-const q = (v, o) => Math.max(0, Math.min(4095, Math.round(((v - o) / SHEET.size) * 4095)));
-export function packCrumbs(points) {
+const q = (v: number, o: number) => Math.max(0, Math.min(4095, Math.round(((v - o) / SHEET.size) * 4095)));
+export function packCrumbs(points: readonly Vec2[]): string {
   return points.map(([x, z]) => {
     const a = q(x, SHEET.x0);
     const b = q(z, SHEET.z0);
     return ABC[a >> 6] + ABC[a & 63] + ABC[b >> 6] + ABC[b & 63];
   }).join("");
 }
-export function unpackCrumbs(s) {
-  const out = [];
-  const n = (c) => ABC.indexOf(c);
+export function unpackCrumbs(s: string): Vec2[] {
+  const out: Vec2[] = [];
+  const n = (c: string) => ABC.indexOf(c);
   for (let i = 0; i + 3 < s.length; i += 4) {
     out.push([
       SHEET.x0 + (((n(s[i]) << 6) | n(s[i + 1])) / 4095) * SHEET.size,

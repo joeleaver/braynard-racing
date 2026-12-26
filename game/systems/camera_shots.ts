@@ -4,6 +4,7 @@
 //
 // Runs in `react`, after the systems that move the clocks on in `act`, so a tick's picture is of that tick's clock.
 import { LISTS } from "../data/shots";
+import type { Film } from "./shot_rules";
 import { facing, prepare, viewAt } from "./shot_rules";
 
 const S = pw.component("camera_shots");
@@ -19,9 +20,9 @@ const rotation = pw.quat("transform", "rotation");
 
 const brightness = pw.field("light", "intensity");
 
-const films = Object.fromEntries(Object.entries(LISTS).map(([name, list]) => [name, prepare(list)]));
+const films: Record<string, Film> = Object.fromEntries(Object.entries(LISTS).map(([name, list]) => [name, prepare(list)]));
 /** Where each list's clock is this tick; a list whose clock isn't in the scene has none. */
-const clocks = new Map();
+const clocks = new Map<string, number>();
 /** What this tick's shot asks of the lamps beside the cameras, in lumens. */
 let lamp = 0;
 

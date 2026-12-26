@@ -3,6 +3,7 @@
 // slow corners. Each is a slot; one a permanent piece already stands in is left alone, so a dedicated track
 // with its own tyre walls and a country lane with nothing are dressed by the same rules. Pure:
 // systems/course_dressing.ts puts these with the rest of a course's pieces.
+import type { CourseLine, Fixture, GroundAt, Lane, RoadGraph, Vec2, Vec3 } from "../data/shapes";
 import { turnOf } from "./course_line";
 
 /** The line is read this often, in metres, its bend taken over this far either side. */
@@ -16,7 +17,7 @@ const LEAST = 0.5;
 const WIDEST = 60;
 /** A corner tighter than this has to be braked for, in metres, so it has boards, this far before it. */
 const SLOW = 30;
-export const BOARDS = [100, 50];
+export const BOARDS: (100 | 50)[] = [100, 50];
 
 /** One length of barrier and one of kerb, in metres along; the pieces in the scene's blueprints are made to these. */
 export const BARRIER = 4.8;
@@ -56,21 +57,33 @@ const SLAB = 1.5;
 /** Two lengths of a row, or a row and a wall, this near each other leave no gap, in metres. */
 const TOUCH = 0.3;
 
+/** A corner a kart can run off at, told of at `cornersOf`. */
+export type Corner = { from: number; to: number; apex: number; way: number; turn: number; radius: number };
+/** A stretch of one side of the line, in metres along it: `side` is 1 for the right, -1 for the left. */
+type Slot = { from: number; to: number; side: number };
+/** Something as long as a barrier or a kerb that stands somewhere; `back` is where it would stand were there room. */
+type Stands = { at: readonly number[]; heading: number; back?: readonly number[] };
+/** One length of a row, as `laid` makes it: its two ends, and how far along the line those are. `held` says which end meets something. */
+type Laid<Name> = { piece: Name; at: readonly number[]; heading: number; ends: Vec3[]; along: number[]; back?: readonly number[]; held?: boolean[]; guards?: boolean };
+type Barrier = Laid<"barrier">;
+type Board = { piece: "board100" | "board50"; at: readonly number[]; heading: number; guards?: undefined };
+type Edge = Barrier | Laid<"kerb"> | Board;
+
 /** The turn about the world's up that points a piece's front (its -Z) along [x, z]. */
-export const facing = ([x, z]) => Math.atan2(-x, -z);
-const between = (d, from, to, length, closed) => (closed ? (((d - from) % length) + length) % length <= to - from : d >= from && d <= to);
+export const facing = ([x, z]: readonly number[]) => Math.atan2(-x, -z);
+const between = (d: number, from: number, to: number, length: number, closed: boolean) => (closed ? (((d - from) % length) + length) % length <= to - from : d >= from && d <= to);
 
 /**
  * The corners a kart can run off at: { from, to, apex (metres along; past the line's length when a loop's
  * corner runs over its end), way (1 right, -1 left), turn (radians, signed), radius (at its tightest) }.
  */
-export function cornersOf(line) {
-  const bendAt = (d) => turnOf(line.headingAt(d - OVER), line.headingAt(d + OVER)) / (2 * OVER);
+export function cornersOf(line: CourseLine): Corner[] {
+  const bendAt = (d: number) => turnOf(line.headingAt(d - OVER), line.headingAt(d + OVER)) / (2 * OVER);
   // A loop is read from a straight, so no corner is cut in two by where its metres begin.
   let first = 0;
   if (line.closed) while (first < line.length && Math.abs(bendAt(first)) > 1 / BEND) first += STEP;
-  const out = [];
-  let c = null, calm = 0, bends = [];
+  const out: Corner[] = [];
+  let c: Omit<Corner, "apex"> | null = null, calm = 0, bends: number[][] = [];
   const end = () => {
     if (c !== null && Math.abs(c.turn) > LEAST && c.radius < WIDEST) {
       // An even bend is at its tightest all the way round: its apex is the middle of that.
@@ -98,7 +111,7 @@ export function cornersOf(line) {
 }
 
 /** The point `right` metres to the right of the line at `d`, and the way out from the road there, [x, z]. */
-function beside(line, d, right) {
+function beside(line: CourseLine, d: number, right: number): { at: Vec3; out: Vec2 } {
   const [x, y, z] = line.at(d);
   const [hx, hz] = line.headingAt(d);
   const side = Math.sign(right);
@@ -109,24 +122,24 @@ function beside(line, d, right) {
  * How far out from the road's edge there is ground level with the road to stand on, on `side` at `d`: `OUT` where
  * there is that much, or none is known. Every length of barrier between two answers has level ground under it.
  */
-function roomBeside(line, ground) {
+function roomBeside(line: CourseLine, ground: GroundAt | null): (side: number, d: number) => number {
   if (ground === null) return () => OUT;
   // Each place is worked out once: the ground is slow to read, and a course asks for the same places many times.
-  const once = (work) => {
-    const seen = new Map();
-    return (side, n) => {
+  const once = (work: (side: number, n: number) => number) => {
+    const seen = new Map<number, number>();
+    return (side: number, n: number): number => {
       const key = side * (n + 0.5);
       if (!seen.has(key)) seen.set(key, work(side, n));
       return seen.get(key);
     };
   };
   const read = once((side, n) => {
-    const under = (far) => ground(beside(line, n * READ, side * (line.halfAt(n * READ) + far)).at);
+    const under = (far: number) => ground(beside(line, n * READ, side * (line.halfAt(n * READ) + far)).at);
     // The road's own edge may be banked below its middle.
     const middle = line.at(n * READ)[1], edge = under(LEAST_OUT - 0.5);
     const road = edge === null || edge < middle - DROP ? middle : edge;
     // Rising ground is stood on, but with a drop behind it what rises is a parapet: the barrier stands before that.
-    const level = (far) => { const y = under(far); return y === null || (y >= road - LOW && (far === OUT || y <= road + LOW)); };
+    const level = (far: number) => { const y = under(far); return y === null || (y >= road - LOW && (far === OUT || y <= road + LOW)); };
     let out = OUT;
     while (out > LEAST_OUT && !level(out)) out = Math.max(LEAST_OUT, out - NEARER);
     return out;
@@ -149,10 +162,10 @@ function roomBeside(line, ground) {
  * the line those are, and its place were there room beside the road (`back`), for `clearOfRoads`. With `to`
  * before `from` they are laid the other way. The last ends before `to`, or is the one that reaches it with `over`.
  */
-function laid(line, piece, side, farAt, long, from, to, together = Infinity, over = false) {
-  const out = [], way = Math.sign(to - from);
-  const point = (d, far) => beside(line, d, side * (line.halfAt(d) + far)).at;
-  const middle = (a, b) => a.map((v, i) => (v + b[i]) / 2);
+function laid<Name extends "barrier" | "kerb">(line: CourseLine, piece: Name, side: number, farAt: (d: number) => number, long: number, from: number, to: number, together = Infinity, over = false): Laid<Name>[] {
+  const out: Laid<Name>[] = [], way = Math.sign(to - from);
+  const point = (d: number, far: number) => beside(line, d, side * (line.halfAt(d) + far)).at;
+  const middle = (a: Vec3, b: Vec3) => a.map((v, i) => (v + b[i]) / 2);
   let a = point(from, farAt(from)), begun = from, run = 0, wait = 0;
   // Round the inside of a tight bend a length covers more of the line than its own.
   const last = Math.abs(to - from) + (over ? 4 * long : 0);
@@ -174,8 +187,8 @@ function laid(line, piece, side, farAt, long, from, to, together = Infinity, ove
 }
 
 /** Barriers with their free ends turned out from the road; one standing alone, only the end the race comes to. An end that is `held` meets a wall. `stands` answers whether one may stand where it is turned to. */
-function flared(barriers, stands) {
-  const beside = (end, me) => barriers.some((o) => o !== me && o.ends.some((e) => Math.abs(e[0] - end[0]) < 2 && Math.abs(e[2] - end[2]) < 2));
+function flared(barriers: Barrier[], stands: (p: Barrier, end: readonly number[]) => boolean): Barrier[] {
+  const beside = (end: Vec3, me: Barrier) => barriers.some((o) => o !== me && o.ends.some((e) => Math.abs(e[0] - end[0]) < 2 && Math.abs(e[2] - end[2]) < 2));
   return barriers.map((p) => {
     const free = p.ends.findIndex((end, i) => !p.held?.[i] && !beside(end, p));
     if (free < 0) return p;
@@ -189,13 +202,16 @@ function flared(barriers, stands) {
   });
 }
 
+/** A straight bit of road from `a` to `b`, `w` metres to either side. */
+type Stretch = { a: Vec3; b: Vec3; w: number };
+
 /**
  * Answers those of some pieces, each `long` metres, that stand clear of every road, the course's own other
  * stretches included. A road is in the way of what stands at its level, not of what is on a bank or a bridge over
  * it, or under it. One that says how far `back` it would stand is looked at there: only its own road may be nearer.
  */
-function clearOfRoads(g, lanes, line, ground) {
-  const roads = [], course = [];
+function clearOfRoads(g: RoadGraph, lanes: Lane[], line: CourseLine, ground: GroundAt | null): <Some extends Stands>(pieces: Some[], long: number) => Some[] {
+  const roads: Stretch[] = [], course: number[][] = [];
   g.nodes.forEach((a, i) => {
     for (const [j] of g.next[i]) {
       if (j < i) continue;
@@ -206,12 +222,12 @@ function clearOfRoads(g, lanes, line, ground) {
     }
   });
   for (let d = 0; d < line.length; d += 3) course.push([...line.at(d), line.halfAt(d)]);
-  const feetOf = ([x, y, z], heading, long) => {
+  const feetOf = ([x, y, z]: readonly number[], heading: number, long: number): Vec3[] => {
     const c = (Math.cos(heading) * long) / 2, n = (Math.sin(heading) * long) / 2;
     return [[x - c, y, z + n], [x, y, z], [x + c, y, z - n]];
   };
   /** The road's height beside a point, or null where the point is clear of it. */
-  const over = ({ a, b, w }, [x, , z]) => {
+  const over = ({ a, b, w }: Stretch, [x, , z]: Vec3) => {
     const dx = b[0] - a[0], dz = b[2] - a[2];
     const t = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz || 1)));
     // A road's samples cut the inside of its bends by a few centimetres.
@@ -219,7 +235,7 @@ function clearOfRoads(g, lanes, line, ground) {
   };
   return (pieces, long) => {
     // Pieces come a corner at a time, so only the roads round it are looked at for each.
-    const place = (p) => p.back ?? p.at;
+    const place = (p: Stands) => p.back ?? p.at;
     const xs = pieces.map((p) => place(p)[0]), zs = pieces.map((p) => place(p)[2]);
     const [x0, x1, z0, z1] = [Math.min(...xs) - 20, Math.max(...xs) + 20, Math.min(...zs) - 20, Math.max(...zs) + 20];
     const nearRoads = roads.filter(({ a, b }) => Math.max(a[0], b[0]) > x0 && Math.min(a[0], b[0]) < x1 && Math.max(a[2], b[2]) > z0 && Math.min(a[2], b[2]) < z1);
@@ -227,7 +243,7 @@ function clearOfRoads(g, lanes, line, ground) {
     const lowest = Math.min(...pieces.map((p) => p.at[1]));
     const overhead = nearRoads.filter(({ a, b }) => Math.max(a[1], b[1]) >= lowest + LEVEL);
     // Pieces are dropped from above, so under a low bridge one would land on it.
-    const onBridge = (road, foot) => {
+    const onBridge = (road: Stretch, foot: Vec3) => {
       const high = over(road, foot);
       if (high === null || high < foot[1] + LEVEL) return false;
       const y = ground?.(foot) ?? null;
@@ -235,7 +251,7 @@ function clearOfRoads(g, lanes, line, ground) {
     };
     return pieces.filter((p) => {
       const feet = feetOf(place(p), p.heading, long);
-      const level = (y) => Math.abs(y - place(p)[1]) < LEVEL;
+      const level = (y: number) => Math.abs(y - place(p)[1]) < LEVEL;
       if (nearCourse.some(([cx, cy, cz, half]) => level(cy) && feet.some(([fx, , fz]) => Math.hypot(cx - fx, cz - fz) < half + CLEAR))) return false;
       if (nearRoads.some((road) => feet.some((foot) => { const y = over(road, foot); return y !== null && level(y); }))) return false;
       const stood = overhead.length > 0 ? feetOf(p.at, p.heading, long) : [];
@@ -250,10 +266,10 @@ function clearOfRoads(g, lanes, line, ground) {
  * that isn't there yet would wall in the whole course. It is read behind permanent walls too: the openings between
  * those are often narrower than the readings are apart.
  */
-export function dropsOf(line, ground, from, to) {
-  const out = [];
+export function dropsOf(line: CourseLine, ground: GroundAt, from: number, to: number): Slot[] {
+  const out: Slot[] = [];
   for (const side of [-1, 1]) {
-    let run = null;
+    let run: Slot | null = null;
     for (let n = 0, d = from; d <= to; n++, d = from + (n * EVERY) / LOOK.length) {
       const { at } = beside(line, d, side * (line.halfAt(d) + LOOK[n % LOOK.length]));
       const y = ground(at);
@@ -267,15 +283,15 @@ export function dropsOf(line, ground, from, to) {
 }
 
 /** Whether two stretches of one side meet, the second moved by `lap`. */
-const meet = (a, b, lap) => a.side === b.side && a.from < b.to + lap && b.from + lap < a.to;
+const meet = (a: Slot, b: Slot, lap: number) => a.side === b.side && a.from < b.to + lap && b.from + lap < a.to;
 
 /**
  * Every stretch to be guarded without a break: the drops, those that meet joined, each with the outsides of the corners it meets, for there
  * is no way back onto the road from down there. The corners taken in are taken out of `corners`.
  */
-function guardedOf(line, drops, corners) {
+function guardedOf(line: CourseLine, drops: Slot[], corners: Slot[]): Slot[] {
   const laps = line.closed ? [-line.length, 0, line.length] : [0];
-  const out = [];
+  const out: Slot[] = [];
   // To the end of the drop, whatever length is left over.
   const left = drops.map((drop) => ({ ...drop, to: drop.to + BARRIER }));
   while (left.length > 0) {
@@ -303,7 +319,7 @@ function guardedOf(line, drops, corners) {
  * is { fills (the kind of slot), at, half: [across, along] }: it stands in one of its kind that it is beside, on
  * the same side of the road, at its level and between the slot's ends.
  */
-function standingIn(fixtures, line, kind, { from, to, side }) {
+function standingIn(fixtures: Fixture[], line: CourseLine, kind: string, { from, to, side }: Slot) {
   const middle = (from + to) / 2, reach = (to - from) / 2 + 15;
   const [x, , z] = line.at(middle);
   // Only those near it, and only this much of the line, are looked at: a track has some hundreds.
@@ -313,7 +329,7 @@ function standingIn(fixtures, line, kind, { from, to, side }) {
 }
 
 /** From where to where along the line a permanent wall reaches, by its two ends: round a bend that isn't its own length. */
-function reachOf({ d, f }, line) {
+function reachOf({ d, f }: { d: number; f: Fixture }, line: CourseLine) {
   const [across, along] = f.half, c = Math.cos(f.heading), n = Math.sin(f.heading);
   const [x, z] = across > along ? [c * across, -n * across] : [n * along, c * along];
   const [a, b] = [-1, 1].map((s) => {
@@ -329,7 +345,7 @@ function reachOf({ d, f }, line) {
  * is laid outward from each wall, so none stands inside one; between two walls the length left over lies over
  * the one before it. `lay(from, to, over)` lays some, as `laid` does.
  */
-function rowOf(slot, walls, line, lay) {
+function rowOf(slot: Slot, walls: { d: number; f: Fixture }[], line: CourseLine, lay: (from: number, to: number, over: boolean) => Barrier[]): Barrier[] {
   // `to` has a length more, for it to meet what comes after.
   let from = slot.from, to = slot.to - BARRIER;
   const laps = line.closed ? [-line.length, 0, line.length] : [0];
@@ -342,14 +358,14 @@ function rowOf(slot, walls, line, lay) {
     [from, to] = [parts[0][1], parts[0][0] + line.length];
     parts = covered();
   }
-  const out = [];
-  const fill = (a, b, before, after) => {
+  const out: Barrier[] = [];
+  const fill = (a: number, b: number, before: boolean, after: boolean) => {
     if (b - a <= TOUCH) return;
     const row = after && !before ? [] : lay(a, b, !after);
     const end = row.length > 0 ? row[row.length - 1].along[1] : a;
     if (after && b - end > TOUCH) row.push(...lay(b, before ? end : a, true));
     // An end that meets a wall, or lies over another length, is not turned out.
-    const lies = (d) => row.some(({ along }) => d > Math.min(...along) + TOUCH && d < Math.max(...along) - TOUCH);
+    const lies = (d: number) => row.some(({ along }) => d > Math.min(...along) + TOUCH && d < Math.max(...along) - TOUCH);
     out.push(...row.map((p) => ({ ...p, held: p.along.map((d) => (before && d - a < TOUCH) || (after && b - d < TOUCH) || lies(d)) })));
   };
   let at = from, wall = round;
@@ -363,12 +379,12 @@ function rowOf(slot, walls, line, lay) {
 }
 
 /** Every barrier, kerb and board of a course, from `from` to `to` metres along it: { piece, at, heading }, with `guards` for a barrier that keeps karts from a drop. */
-export function edgesOf(g, lanes, line, from, to, fixtures = [], ground = null) {
+export function edgesOf(g: RoadGraph, lanes: Lane[], line: CourseLine, from: number, to: number, fixtures: Fixture[] = [], ground: GroundAt | null = null): Edge[] {
   const clear = clearOfRoads(g, lanes, line, ground);
   const room = roomBeside(line, ground);
-  const filled = (kind, slot) => standingIn(fixtures, line, kind, slot).length > 0;
+  const filled = (kind: string, slot: Slot) => standingIn(fixtures, line, kind, slot).length > 0;
   const corners = cornersOf(line).filter((c) => line.closed || (c.to > from && c.from < to));
-  const out = [];
+  const out: Edge[] = [];
 
   const outsides = corners.map((c) => {
     // Not into the next corner the same way, which has its own; a loop's one corner is its own next.
@@ -376,7 +392,7 @@ export function edgesOf(g, lanes, line, from, to, fixtures = [], ground = null) 
     return { from: c.from, to: Math.min(c.to + PAST, ...next.map((o) => o.from)), side: -c.way };
   }).filter((slot) => !filled("barrier", slot));
   const guarded = guardedOf(line, ground === null ? [] : dropsOf(line, ground, from, to), outsides);
-  const row = (side, from, to, together, over) => laid(line, "barrier", side, (d) => room(side, d), BARRIER, from, to, together, over);
+  const row = (side: number, from: number, to: number, together: number, over?: boolean) => laid(line, "barrier", side, (d) => room(side, d), BARRIER, from, to, together, over);
   for (const slot of outsides) out.push(...clear(row(slot.side, slot.from, slot.to, TOGETHER), BARRIER));
   for (const slot of guarded) {
     // Beside a drop a permanent piece only does for the length it covers.
@@ -402,11 +418,11 @@ export function edgesOf(g, lanes, line, from, to, fixtures = [], ground = null) 
       if (filled("board", { from: d - 10, to: d + 10, side })) continue;
       // With a bank or a bridge's edge too near the road to stand clear of it, there is none.
       const far = room(side, d);
-      out.push(...clear([{ piece: `board${before}`, at: beside(line, d, side * (line.halfAt(d) + far)).at, heading: facing(line.headingAt(d)) }], 1.4));
+      out.push(...clear<Board>([{ piece: `board${before}`, at: beside(line, d, side * (line.halfAt(d) + far)).at, heading: facing(line.headingAt(d)) }], 1.4));
     }
   }
   // Turned out, a barrier must still be clear of every road and on level ground.
-  const level = ([x, y, z]) => { const under = ground?.([x, y, z]) ?? null; return under === null || under >= y - LOW; };
-  const stands = (p, end) => level(p.at) && level(end) && clear([{ ...p, back: undefined }], BARRIER).length > 0;
+  const level = ([x, y, z]: readonly number[]) => { const under = ground?.([x, y, z]) ?? null; return under === null || under >= y - LOW; };
+  const stands = (p: Barrier, end: readonly number[]) => level(p.at) && level(end) && clear([{ ...p, back: undefined }], BARRIER).length > 0;
   return [...out.filter((p) => p.piece !== "barrier"), ...flared(out.filter((p) => p.piece === "barrier"), stands)];
 }

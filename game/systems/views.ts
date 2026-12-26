@@ -9,8 +9,8 @@ const human = pw.field("kart", "human");
 const place = pw.field("kart", "place");
 
 pw.registerSystem("views", { phase: "react", includeComponents: ["chaseCamera"] }, ({ objects }) => {
-  const mine = new Map();
-  let leader = null;
+  const mine = new Map<number, PwObject>();
+  let leader: PwObject | null = null;
   for (const cam of objects) {
     const kart = followed(cam);
     if (kart === null || !kart.active) continue;

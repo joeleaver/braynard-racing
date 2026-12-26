@@ -2,6 +2,7 @@
 // over everyone on the way, a hornet nest after the leader. They follow the course's line (systems/race_line.ts), so
 // a corner doesn't stop them; each says in the loose item's card how far along it is, how far to the right, and whom
 // it is after. systems/loose_items.ts moves each one once a tick and settles what it touches.
+import type { CourseLine } from "../data/shapes";
 import { NEST, PIE, RULES, TOMATO } from "../data/items";
 import { courseAt } from "../data/courses";
 import { field, isKart } from "./items_field";
@@ -9,15 +10,15 @@ import { lineOfCourse } from "./race_line";
 import { flightTo, gapBetween, inFront, justAhead, movedOver, passesOver } from "./chase_rules";
 
 const L = pw.component("loose_item");
-const l = Object.fromEntries(["age", "by", "way", "d", "lane", "chases", "over"].map((n) => [n, L.property(n)]));
+const l: Record<string, PwField> = Object.fromEntries(["age", "by", "way", "d", "lane", "chases", "over"].map((n) => [n, L.property(n)]));
 const position = pw.vec3("transform", "position");
 const rotation = pw.quat("transform", "rotation");
 
-const SPEED = { [TOMATO]: RULES.tomatoSpeed, [PIE]: RULES.pieSpeed, [NEST]: RULES.nestSpeed };
+const SPEED: Record<number, number> = { [TOMATO]: RULES.tomatoSpeed, [PIE]: RULES.pieSpeed, [NEST]: RULES.nestSpeed };
 /** How high over the road each flies, in metres: a tomato and a nest into the karts, a pie over them. */
-const RUNS = { [TOMATO]: 0.45, [PIE]: 1.8, [NEST]: 0.9 };
+const RUNS: Record<number, number> = { [TOMATO]: 0.45, [PIE]: 1.8, [NEST]: 0.9 };
 /** Whether item `kind` flies along the course. */
-export const fliesCourse = (kind) => SPEED[kind] !== undefined;
+export const fliesCourse = (kind: number) => SPEED[kind] !== undefined;
 
 /** It moves over to the lane of the kart it is after from this far off, and a nest this fast (m, m/s). */
 const LINES_UP = 45;
@@ -30,16 +31,16 @@ const ARRIVED = 2;
 const HANGS = 2;
 const CLOSES = 10;
 
-const numbered = (n) => (n > 0 ? field.karts.findIndex((k) => k.on && k.number === n) : -1);
+const numbered = (n: number) => (n > 0 ? field.karts.findIndex((k) => k.on && k.number === n) : -1);
 
 /** Something of kind `kind` arrives at kart `index` in `seconds`: the soonest of several is the one it is warned of. */
-function chase(index, kind, seconds) {
+function chase(index: number, kind: number, seconds: number) {
   const now = field.chasers.get(index);
   if (now === undefined || seconds < now.in) field.chasers.set(index, { kind, in: seconds });
 }
 
 /** Sets it off from where it was let go of: along the course one way or the other, by the way it faces. */
-function setOff(o, kind, line) {
+function setOff(o: PwObject, kind: number, line: CourseLine) {
   const by = o.get(l.by);
   const owner = by > 0 ? field.karts.find((k) => k.number === by) : undefined;
   const near = line.closest(o.get(position), owner === undefined ? null : owner.d);
@@ -53,8 +54,11 @@ function setOff(o, kind, line) {
   return { way, d: near.d, lane: near.offset };
 }
 
+/** What `flyCourse` gives. */
+export type Flight = { strikes: number; over: boolean };
+
 /** A nest that has come to the leader: over them while they move, then down on them. Gives what flyCourse does. */
-function hang(o, dt) {
+function hang(o: PwObject, dt: number): Flight | null {
   const index = numbered(o.get(l.chases));
   // Whoever it hung over has finished, or gone.
   if (index < 0) return null;
@@ -76,7 +80,7 @@ function hang(o, dt) {
  * Moves a tomato, a pie or a nest on by a tick. Gives null once it is done for, or { strikes (the kart, by its place
  * in field.karts, that a nest comes down on this tick; -1 for none), over (a nest is over its kart: it touches nobody else) }.
  */
-export function flyCourse(o, kind, dt, physics) {
+export function flyCourse(o: PwObject, kind: number, dt: number, physics: PwPhysics): Flight | null {
   const line = field.course > 0 ? lineOfCourse(field.course) : null;
   if (line === null || courseAt(field.course) === undefined) return null;
   if (o.get(l.over) > 0) return hang(o, dt);

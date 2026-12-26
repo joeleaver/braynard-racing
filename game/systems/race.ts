@@ -7,14 +7,14 @@
 import { race, players, host, LOBBY, RACING, RESULTS, ROAM } from "./state";
 
 const R = pw.component("race");
-const p = Object.fromEntries(["phase", "host", "firstFinish", "allDone", "clock", "wait"].map((n) => [n, R.property(n)]));
+const p: Record<string, PwField> = Object.fromEntries(["phase", "host", "firstFinish", "allDone", "clock", "wait"].map((n) => [n, R.property(n)]));
 
 pw.registerSystem("race rules", { includeComponents: ["race"], events: ["again"] }, ({ objects, events }) => {
   const dt = objects.dt;
   const boss = host();
   for (const r of objects) {
     r.set(p.host, boss);
-    const said = (name) => events.some((e) => e.name === name && e.seat === boss);
+    const said = (name: string) => events.some((e) => e.name === name && e.seat === boss);
     let phase = r.get(p.phase);
     // The open world has no lobby: free roam from the first tick, and back to it from a scene's old phase.
     if (race.roam && (phase === LOBBY || phase === RESULTS)) phase = ROAM;

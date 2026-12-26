@@ -5,6 +5,10 @@
 // (workspace/promo-music/notes.md), and add it here.
 import { BEATS } from "./beats/kick_up_the_dust";
 
+/** Where a part of a song starts, by its beat, and which part it is (a name in PARTS). */
+export type Section = [beat: number, part: string];
+export type Song = { sound: string; starts: number; ends: number; beats: number[]; sections: Section[] };
+
 /** How the dance clips are made: beats a minute, and how many beats a dance runs before it comes round again. */
 export const CLIPS = { bpm: 128, loop: 8 };
 
@@ -12,9 +16,9 @@ export const CLIPS = { bpm: 128, loop: 8 };
  * The parts a section can be. Which clip a racer does in each is on that racer's own Dancer card, so they need not all
  * do the same. `once` plays through a single time and holds its last pose; the others go round.
  */
-export const PARTS = { verse: {}, big: {}, finish: { once: true } };
+export const PARTS: Record<string, { once?: boolean }> = { verse: {}, big: {}, finish: { once: true } };
 
-const KICK = {
+const KICK: Song = {
   sound: "Song: Kick Up the Dust",
   starts: 0,
   ends: 185.6,
@@ -40,7 +44,7 @@ const KICK = {
  * sections, in order: the beat each starts on, counted from 0, and which part it is. Start a section on the first beat
  * of a bar. Racers begin to change over one beat before, so they are in the new dance as the bar starts.
  */
-export const SONGS = {
+export const SONGS: Record<string, Song> = {
   "Kick Up the Dust": KICK,
   // The last minute only, cut from just before beat 262.
   "Kick Up the Dust: last minute": { ...KICK, sound: "Song: Kick Up the Dust, last minute", starts: 123.722 },

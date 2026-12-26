@@ -10,16 +10,17 @@
 // dawn sky and is faint until mid-morning.
 //
 // Runs in `act`, after systems/world.ts and systems/exposure.ts.
+import type { Vec3 } from "../data/shapes";
 import { clearEV } from "./exposure";
 import { linear, screen } from "./light_colour";
 import { lightFrom, mul, sky } from "./world";
 
 const M = pw.component("moon");
-const m = Object.fromEntries(["rise", "set", "facing", "height", "lux"].map((n) => [n, M.property(n)]));
+const m: Record<string, PwField> = Object.fromEntries(["rise", "set", "facing", "height", "lux"].map((n) => [n, M.property(n)]));
 const intensity = pw.field("light", "intensity");
 const rotation = pw.quat("transform", "rotation");
 const RAD = Math.PI / 180;
-const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 
 pw.registerSystem("moon", { includeComponents: ["moon", "light"] }, ({ objects }) => {
   if (sky.hour < 0) return;
@@ -44,14 +45,14 @@ const ringColour = pw.text("sky_ring", "color");
 const latitude = pw.field("sky_ring", "latitude");
 
 /** The share of a colour that keeps a far thing at its card's look, with `light` lux of sun falling on it. */
-function share(o, light) {
+function share(o: PwObject, light: number) {
   const dark = clamp01(-sky.sunHeight / 8);
   const look = o.get(f.day) + (o.get(f.night) - o.get(f.day)) * dark;
   // What sunlight would look as bright, at this exposure, as the noon sun does at the day's.
   const wanted = look * sky.noonLux * 2 ** (clearEV() - sky.dayEV);
   return Math.min(1, wanted / Math.max(1, light));
 }
-const tinted = (o, by) => screen(linear(o.get(f.tint)).map((c) => c * by));
+const tinted = (o: PwObject, by: number) => screen(linear(o.get(f.tint)).map((c) => c * by));
 
 pw.registerSystem("far lit moon", { includeComponents: ["farLit", "sky_body"] }, ({ objects }) => {
   if (sky.hour < 0) return;

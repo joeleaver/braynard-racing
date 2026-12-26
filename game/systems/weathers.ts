@@ -15,7 +15,20 @@
 //   cloudy whether every cloud comes out, swollen into a deck
 //   grey   the clouds' colour under it, from white on a clear day
 //   falls  what falls from it: a Precipitation card with this `falls` plays (components/precipitation.ts)
-export const WEATHERS = [
+export type Weather = {
+  name: string;
+  sun: number;
+  haze: number;
+  fill: number;
+  spread: number;
+  dull: number;
+  view: "clearView" | "overcastView" | "fogView" | "rainView" | "snowView";
+  lift: "thins" | "fogThins";
+  cloudy: boolean;
+  grey: number[];
+  falls: string;
+};
+export const WEATHERS: Weather[] = [
   { name: "Clear", sun: 1, haze: 1.3, fill: 0, spread: 0, dull: 0, view: "clearView", lift: "thins", cloudy: false, grey: [1, 1, 1], falls: "" },
   { name: "Overcast", sun: 0.15, haze: 8, fill: 1.2, spread: 10, dull: 1.9, view: "overcastView", lift: "thins", cloudy: true, grey: [0.62, 0.65, 0.7], falls: "" },
   { name: "Fog", sun: 0.25, haze: 8, fill: 0.9, spread: 10, dull: 1.6, view: "fogView", lift: "fogThins", cloudy: true, grey: [0.8, 0.82, 0.84], falls: "" },
@@ -24,12 +37,12 @@ export const WEATHERS = [
 ];
 
 /** The weather of kind `n`, clamped to the table; clear for no Weather card (−1). */
-export const weatherOf = (n) => WEATHERS[Math.max(0, Math.min(WEATHERS.length - 1, Math.round(n)))];
+export const weatherOf = (n: number) => WEATHERS[Math.max(0, Math.min(WEATHERS.length - 1, Math.round(n)))];
 
 /** How much of a change of weather passes in a second: about twelve seconds from one to the next. */
 export const TURN = 0.08;
 
-const lerp = (a, b, t) => a + (b - a) * t;
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /**
  * The sky part of the way from weather `a` to weather `b`, `t` from 0 to 1, eased in and out. `view`
@@ -37,10 +50,10 @@ const lerp = (a, b, t) => a + (b - a) * t;
  * blended by ratio, so fog closes in as evenly as it lifts. `fog` is how much of it is the Fog kind's
  * own air, and `cloudy` how far the clouds have closed into a deck. What falls changes half way.
  */
-export function blend(a, b, t, card) {
+export function blend(a: Weather, b: Weather, t: number, card: (name: Weather["view"] | Weather["lift"]) => number) {
   const s = t * t * (3 - 2 * t);
-  const view = (w) => Math.max(1, card(w.view));
-  const lift = (w) => Math.max(1, card(w.lift));
+  const view = (w: Weather) => Math.max(1, card(w.view));
+  const lift = (w: Weather) => Math.max(1, card(w.lift));
   return {
     sun: lerp(a.sun, b.sun, s),
     haze: lerp(a.haze, b.haze, s),

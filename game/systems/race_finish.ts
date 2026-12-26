@@ -9,16 +9,16 @@ import { field } from "./items_field";
 import { courseAt, earned } from "../data/courses";
 import { addMoney, keepRecord, recordOn } from "../data/save";
 
-const fieldsOf = (component, names) => Object.fromEntries(names.map((n) => [n, component.property(n)]));
+const fieldsOf = (component: PwComponent, names: string[]): Record<string, PwField> => Object.fromEntries(names.map((n) => [n, component.property(n)]));
 const s = fieldsOf(pw.component("seat"), ["raceCourse", "racePrize", "raceMedal", "raceBest", "raceNew", "raceBlocked", "raceHeard", "phase"]);
 const k = fieldsOf(pw.component("kart"), ["course", "phase", "finished", "place"]);
-const r = fieldsOf(pw.component("road_race"), ["stage", "karts", "pieces", "sacks", "empty", "loose", "hearing", "waiting", "paid", "record"]);
+const r: Record<string, PwField> = fieldsOf(pw.component("road_race"), ["stage", "karts", "pieces", "sacks", "empty", "loose", "hearing", "waiting", "paid", "record"]);
 const player = pw.field("controls", "player");
 /** The stage of a race gathering on its grid (components/road_race.ts). */
 const GATHER = 1;
 
 /** This tick's counts, for the card. */
-const now = { karts: 0, pieces: 0, sacks: 0, empty: 0, loose: 0, hearing: 0, waiting: 0, paid: 0, record: 0 };
+const now: Record<string, number> = { karts: 0, pieces: 0, sacks: 0, empty: 0, loose: 0, hearing: 0, waiting: 0, paid: 0, record: 0 };
 
 pw.registerSystem("road race finishes", { phase: "react", includeComponents: ["seat", "controls"] }, ({ objects }) => {
   for (const key of Object.keys(now)) now[key] = 0;

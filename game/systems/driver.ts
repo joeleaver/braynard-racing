@@ -4,7 +4,7 @@
 // Runs in `act`, before the kart reads its asks.
 import { driving } from "./settings";
 const K = pw.component("kart");
-const ask = Object.fromEntries(["steerAsk", "gasAsk", "brakeAsk", "driftAsk", "respawnAsk"].map((n) => [n, K.property(n)]));
+const ask: Record<string, PwField> = Object.fromEntries(["steerAsk", "gasAsk", "brakeAsk", "driftAsk", "respawnAsk"].map((n) => [n, K.property(n)]));
 const stick = pw.action("drive", "stick");
 const gas = pw.action("drive", "gas");
 const brake = pw.action("drive", "brake");

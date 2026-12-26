@@ -1,5 +1,6 @@
 // The items a feed sack gives, as data (Design, "Items"): what each is, how likely the draw is to give it to a
 // kart so far behind the leader, and every timing and speed the rules use. Tuning items means editing here.
+import type { Item } from "./shapes";
 
 /** What a kart's `item` and a loose item's `kind` say; 0 is an empty slot. */
 export const EGG = 1, ROCKET = 2, CARROT = 3, MUD = 4, CARTON = 5, BUNCH = 6, BALE = 7, ICE = 8, HONK = 9, TOMATO = 10, CRATE = 11, PIE = 12, NEST = 13;
@@ -11,7 +12,7 @@ export const BEHIND = [0, 30, 90, 200];
 //   held      whether holding the button trails it behind the kart, where it takes one hit from behind
 //   of        for several of an item in one: which item, and in `count` how many. They are used one at a time, and
 //             those not used yet trail behind the kart
-export const ITEMS = [
+export const ITEMS: Item[] = [
   { id: "egg", weights: [40, 18, 4, 0], held: true },
   { id: "rocket", weights: [4, 34, 24, 8], held: false },
   { id: "carrot", weights: [4, 6, 20, 30], held: true },
@@ -27,10 +28,10 @@ export const ITEMS = [
   { id: "nest", weights: [0, 0, 6, 24], held: false },
 ];
 /** Item `n`, counted from 1; undefined for an empty slot. */
-export const itemAt = (n) => ITEMS[n - 1];
+export const itemAt = (n: number) => ITEMS[n - 1];
 /** The item one use of item `n` is: an egg for a carton of them; and how many uses it has. */
-export const oneOf = (n) => itemAt(n)?.of ?? n;
-export const countOf = (n) => itemAt(n)?.count ?? 1;
+export const oneOf = (n: number) => itemAt(n)?.of ?? n;
+export const countOf = (n: number) => itemAt(n)?.count ?? 1;
 
 /** Seconds, unless a line says otherwise. */
 export const RULES = {
@@ -71,7 +72,7 @@ export const RULES = {
 export const GOOSE = 4;
 
 /** Each item's weight for a kart `behind` metres behind the leader, in the order of ITEMS. */
-export function weightsAt(behind) {
+export function weightsAt(behind: number): number[] {
   const at = Math.min(Math.max(behind, BEHIND[0]), BEHIND[BEHIND.length - 1]);
   let i = 0;
   while (i < BEHIND.length - 2 && at > BEHIND[i + 1]) i++;
@@ -80,7 +81,7 @@ export function weightsAt(behind) {
 }
 
 /** The item drawn `behind` metres behind the leader by `chance`, from 0 up to 1. */
-export function drawn(behind, chance) {
+export function drawn(behind: number, chance: number): number {
   const weights = weightsAt(behind);
   let left = chance * weights.reduce((sum, w) => sum + w, 0);
   for (let i = 0; i < weights.length; i++) {

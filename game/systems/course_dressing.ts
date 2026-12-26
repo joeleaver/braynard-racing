@@ -3,6 +3,7 @@
 // stands at each corner a driver is told about, an arch at the finish, and barriers, kerbs and braking boards
 // along its edges (systems/course_edges.ts). Where a permanent piece already stands (components/race_fixture.ts)
 // nothing is put. Pure: systems/race_dressing.ts puts the pieces up and takes them down.
+import type { Course, CourseLine, Fixture, GroundAt, Lane, Piece, PieceName, Quat, RoadGraph, Vec2, Vec3 } from "../data/shapes";
 import { turnOf } from "./course_line";
 import { BARRIER, DROP, KERB, edgesOf, facing } from "./course_edges";
 import { hazardGround, signsOf } from "./hazard_places";
@@ -24,15 +25,15 @@ const PAST = 22;
 /** A closed road belongs to a corner within this far along the course, in metres. */
 const AT_CORNER = 45;
 
-const flat = (a, b) => Math.hypot(b[0] - a[0], b[2] - a[2]);
-const to = (a, b) => { const n = flat(a, b) || 1; return [(b[0] - a[0]) / n, (b[2] - a[2]) / n]; };
+const flat = (a: readonly number[], b: readonly number[]) => Math.hypot(b[0] - a[0], b[2] - a[2]);
+const to = (a: Vec3, b: Vec3): Vec2 => { const n = flat(a, b) || 1; return [(b[0] - a[0]) / n, (b[2] - a[2]) / n]; };
 
 /** A fixed arch this near the finish, along the road and across it, is the finish's own (metres). */
 const AT_FINISH = 10;
 const OVER_ROAD = 4;
 
 /** What a piece stands on: boxes { x (how far to its side), half: [across, along] }, in metres. */
-const FEET = {
+const FEET: Record<PieceName, { x: number; half: number[] }[]> = {
   closed: [{ x: 0, half: [1.3, 0.4] }],
   left: [{ x: 0, half: [1.9, 0.2] }],
   right: [{ x: 0, half: [1.9, 0.2] }],
@@ -46,9 +47,9 @@ const FEET = {
   warnMud: [{ x: 0, half: [0.85, 0.1] }],
 };
 /** A kerb is painted on the ground: a kart can stand on one. */
-const FLAT = ["kerb"];
+const FLAT: PieceName[] = ["kerb"];
 /** These are long enough for a slope to leave an end in the air, so they lie along the ground, this many metres of it. */
-const LIES = { barrier: BARRIER, kerb: KERB };
+const LIES: Partial<Record<PieceName, number>> = { barrier: BARRIER, kerb: KERB };
 /** A kart's middle is kept this far from a piece's foot as it goes up: half its length, and room to drive off. */
 const KART = 2;
 
@@ -56,7 +57,7 @@ const KART = 2;
  * Whether a piece (one of `dressingOf`'s) can go up with karts standing at `karts` ([x, y, z]). Put up on one, it
  * lifts it off its wheels, stuck there for the race.
  */
-export function roomFor({ piece, at, heading }, karts) {
+export function roomFor({ piece, at, heading }: Piece, karts: readonly (readonly number[])[]): boolean {
   if (FLAT.includes(piece)) return true;
   const c = Math.cos(heading), n = Math.sin(heading);
   return !karts.some((p) => {
@@ -72,7 +73,7 @@ export function roomFor({ piece, at, heading }, karts) {
  * The height of the ground at [x, y, z], for a piece to stand on: the first thing under it that isn't a kart
  * parked there. `cast` answers what is under a point, as physics.ray does; `y` where nothing is.
  */
-export function groundUnder([x, y, z], cast, isKart) {
+export function groundUnder([x, y, z]: readonly number[], cast: (from: Vec3) => PwHit | null, isKart: (o: PwObject | null) => boolean): number | null {
   let from = y;
   // A ray misses whatever it starts inside, so the next one, from just under a kart's top, goes through it.
   for (let i = 0; i < 6; i++) {
@@ -89,12 +90,12 @@ export function groundUnder([x, y, z], cast, isKart) {
  * tilted along itself to lie on a slope; the rest stand upright. Ground a drop below a long one is the bottom of
  * a gap it reaches over, not what it stands on.
  */
-export function standOf({ piece, at, heading }, height) {
+export function standOf({ piece, at, heading }: Piece, height: (place: Vec2) => number | null): { y: number; rotation: Quat } {
   const long = LIES[piece];
   const c = Math.cos(heading), n = Math.sin(heading);
-  const yaw = [0, Math.sin(heading / 2), 0, Math.cos(heading / 2)];
+  const yaw: Quat = [0, Math.sin(heading / 2), 0, Math.cos(heading / 2)];
   if (long === undefined) return { y: height([at[0], at[2]]) ?? at[1], rotation: yaw };
-  const under = (place) => { const y = height(place); return y === null || y < at[1] - DROP ? null : y; };
+  const under = (place: Vec2) => { const y = height(place); return y === null || y < at[1] - DROP ? null : y; };
   const middle = under([at[0], at[2]]) ?? at[1];
   // Its right-hand end is along its X, which the turn takes to [c, -n].
   const [left, right] = [-1, 1].map((s) => under([at[0] + (s * c * long) / 2, at[2] - (s * n * long) / 2]) ?? middle);
@@ -105,33 +106,36 @@ export function standOf({ piece, at, heading }, height) {
 }
 
 /** Only these are tall enough to be in the way of what stands higher than a drop above them, up to this far (metres). */
-const TALL = ["nothing", "arch"];
+const TALL: (string | undefined)[] = ["nothing", "arch"];
 const TALLEST = 4;
 
 /**
  * Whether a piece would stand in a fixture: { fills, at, heading, half: [across, along] }, the ground it takes up.
  * Two boxes are apart when they are along any side of either.
  */
-function inFixture({ piece, at, heading }, fixture) {
+function inFixture({ piece, at, heading }: Piece, fixture: Fixture): boolean {
   if (Math.abs(fixture.at[1] - at[1]) > (TALL.includes(fixture.fills) ? TALLEST : DROP) || flat(fixture.at, at) > 12 + Math.hypot(...fixture.half)) return false;
-  const axes = (h) => [[Math.cos(h), -Math.sin(h)], [Math.sin(h), Math.cos(h)]];
+  const axes = (h: number) => [[Math.cos(h), -Math.sin(h)], [Math.sin(h), Math.cos(h)]];
   const mine = axes(heading), its = axes(fixture.heading);
   return FEET[piece].some(({ x, half }) => {
     const gap = [at[0] + mine[0][0] * x - fixture.at[0], at[2] + mine[0][1] * x - fixture.at[2]];
     return [...mine, ...its].every((axis) => {
-      const reach = (sides, h) => sides.reduce((sum, s, i) => sum + Math.abs(s[0] * axis[0] + s[1] * axis[1]) * h[i], 0);
+      const reach = (sides: number[][], h: readonly number[]) => sides.reduce((sum, s, i) => sum + Math.abs(s[0] * axis[0] + s[1] * axis[1]) * h[i], 0);
       return Math.abs(gap[0] * axis[0] + gap[1] * axis[1]) < reach(mine, half) + reach(its, fixture.half);
     });
   });
 }
+
+/** A road to close, told of at `roadsOff`. */
+type ClosedRoad = { at: readonly number[]; way: Vec2; half: number; d: number; turn: number };
 
 /**
  * The roads to close: { at (the middle of the closed road), way (the heading leading off, [x, z]), half (how
  * far the road reaches either side), d (where it leaves the course, metres along), turn (how far off the
  * race's way it leads: 0 straight on, positive right) }.
  */
-export function roadsOff(g, lanes, line, start = 0, finish = line.length) {
-  const out = [];
+export function roadsOff(g: RoadGraph, lanes: Lane[], line: CourseLine, start = 0, finish = line.length): ClosedRoad[] {
+  const out: ClosedRoad[] = [];
   g.nodes.forEach((p, i) => {
     if (g.next[i].length < 3) return;
     const here = line.closest(p);
@@ -145,12 +149,12 @@ export function roadsOff(g, lanes, line, start = 0, finish = line.length) {
       if (Math.abs(turn) > BACK) continue;
       // Along it, until the course is clear of it.
       let from = i, next = first, gone = 0;
-      let found = null;
+      let found: ClosedRoad | null = null;
       while (gone < REACH && found === null) {
         const a = g.nodes[from], b = g.nodes[next];
         const long = flat(a, b);
         const reach = lanes[g.roadOf[next]].half;
-        const short = (by) => line.halfAt(by.d) + reach + CLEAR - by.off;
+        const short = (by: { d: number; off: number }) => line.halfAt(by.d) + reach + CLEAR - by.off;
         for (let s = Math.max(0, Math.ceil(DOWN - gone)); s < long;) {
           const at = [0, 1, 2].map((k) => a[k] + ((b[k] - a[k]) * s) / long);
           // Clear of the course round this junction first: looking along all of it for every metre is slow.
@@ -179,11 +183,11 @@ export function roadsOff(g, lanes, line, start = 0, finish = line.length) {
  * slot it fills, and whatever would stand in it; beside a drop, only the lengths of barrier it covers. `ground` answers the height under [x, y, z], null for none;
  * without it, no drop is looked for. A course's hazards are kept clear as permanent pieces are, and each has its warning sign.
  */
-export function dressingOf(g, lanes, line, course, permanent = [], ground = null) {
+export function dressingOf(g: RoadGraph, lanes: Lane[], line: CourseLine, course: Course, permanent: Fixture[] = [], ground: GroundAt | null = null): Piece[] {
   const fixtures = [...permanent, ...hazardGround(line, course)];
   const last = course.closed ? line.length : course.finish;
   const closed = roadsOff(g, lanes, line, course.start, last);
-  const out = [];
+  const out: Piece[] = [];
   for (const c of closed) {
     const n = Math.max(1, Math.ceil((2 * c.half) / PIECE));
     const [x, z] = c.way;
@@ -203,10 +207,10 @@ export function dressingOf(g, lanes, line, course, permanent = [], ground = null
   }
   // A loop finishes where it starts.
   const finish = course.closed ? course.start : course.finish;
-  const arch = { piece: "finish", at: line.at(finish), heading: facing(line.headingAt(finish)) };
-  const over = (f) => f.fills === "arch" && flat(f.at, arch.at) < AT_FINISH && line.closest(f.at).off < OVER_ROAD;
+  const arch: Piece = { piece: "finish", at: line.at(finish), heading: facing(line.headingAt(finish)) };
+  const over = (f: Fixture) => f.fills === "arch" && flat(f.at, arch.at) < AT_FINISH && line.closest(f.at).off < OVER_ROAD;
   if (!fixtures.some(over)) out.push(arch);
-  const asFixtures = (pieces) => pieces.flatMap((p) => FEET[p.piece].map(({ x, half }) => ({ at: [p.at[0] + Math.cos(p.heading) * x, p.at[1], p.at[2] - Math.sin(p.heading) * x], heading: p.heading, half })));
+  const asFixtures = (pieces: Piece[]): Fixture[] => pieces.flatMap((p) => FEET[p.piece].map(({ x, half }) => ({ at: [p.at[0] + Math.cos(p.heading) * x, p.at[1], p.at[2] - Math.sin(p.heading) * x], heading: p.heading, half })));
   // A warning finds a place clear of all that; barriers and boards give way to it, and to the pieces above, which say where the course goes.
   const above = asFixtures(out);
   out.push(...signsOf(line, course, (p) => ![...fixtures, ...above].some((f) => inFixture(p, f))));

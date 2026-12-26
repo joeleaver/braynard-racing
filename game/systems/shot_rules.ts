@@ -4,15 +4,23 @@
 // A shot's eye, the point it looks at and its lens each run along a smooth curve through the shot's keys, one with no
 // jump in speed or in how the speed changes (a cubic spline), so a move of several keys is one arc and never a lurch.
 
+import type { Quat, Vec3 } from "../data/shapes";
+import type { ShotList, Sway } from "../data/shots";
+
+/** One number of a shot along its keys, and how sharply its curve bends at each. */
+type Line = { ys: number[]; bend: number[] };
+/** A list made ready to film: `ts` is when each key of a shot is, and `lines` the seven numbers of its view: eye, look, lens. */
+export type Film = { shots: { name: string; at: number; open: number; lamp: number; ts: number[]; lines: Line[] }[]; after: Sway | null };
+
 /** A smooth curve through `ys` at times `ts`: how sharply it bends at each key. `rest`: whether it stands still at its start and its end. */
-function bends(ts, ys, rest) {
+function bends(ts: number[], ys: number[], rest: [boolean, boolean]): number[] {
   const n = ts.length;
   if (n === 1) return [0];
-  const h = (i) => ts[i + 1] - ts[i];
-  const slope = (i) => (ys[i + 1] - ys[i]) / h(i);
+  const h = (i: number) => ts[i + 1] - ts[i];
+  const slope = (i: number) => (ys[i + 1] - ys[i]) / h(i);
   // One row a key, of a system that only links neighbours: solved down, then back up.
-  const c = [];
-  const d = [];
+  const c: number[] = [];
+  const d: number[] = [];
   for (let i = 0; i < n; i++) {
     let a = 0, b = 1, right = 0, r = 0;
     if (i === 0 && rest[0]) [b, right, r] = [2 * h(0), h(0), 6 * slope(0)];
@@ -27,7 +35,7 @@ function bends(ts, ys, rest) {
 }
 
 /** Where the curve through `ys` with those `bend`s is at `t`; its first or last key before or after them. */
-function along(ts, ys, bend, t) {
+function along(ts: number[], ys: number[], bend: number[], t: number): number {
   const n = ts.length;
   if (t <= ts[0]) return ys[0];
   if (t >= ts[n - 1]) return ys[n - 1];
@@ -40,7 +48,7 @@ function along(ts, ys, bend, t) {
 }
 
 /** A list's shots with their curves worked out once: hand the answer to `viewAt`. */
-export function prepare(list) {
+export function prepare(list: ShotList): Film {
   const shots = list.shots.map(({ name, at, keys, rest = [false, false], open = 0, lamp = 0 }) => {
     const ts = keys.map((k) => k[0]);
     const lines = keys[0].slice(1).flat().map((_, line) => {
@@ -56,7 +64,7 @@ export function prepare(list) {
  * What the camera films when the clock is at `clock`: { shot, eye, look, lens, open, lamp }. Before the first shot, that shot's
  * start; after the last one's last key, the list's `after`: a slow sway from that view and back.
  */
-export function viewAt({ shots, after }, clock) {
+export function viewAt({ shots, after }: Film, clock: number) {
   let i = 0;
   while (i + 1 < shots.length && shots[i + 1].at <= clock) i += 1;
   const { name, at, open, lamp, ts, lines } = shots[i];
@@ -70,7 +78,7 @@ export function viewAt({ shots, after }, clock) {
 }
 
 /** The rotation [x, y, z, w] of a camera at `eye` that looks at `look` with its up kept up. */
-export function facing(eye, look) {
+export function facing(eye: readonly number[], look: readonly number[]): Quat {
   const [x, y, z] = look.map((v, k) => v - eye[k]);
   const turn = Math.atan2(-x, -z) / 2;
   const tilt = Math.atan2(y, Math.hypot(x, z)) / 2;

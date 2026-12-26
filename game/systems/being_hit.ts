@@ -15,7 +15,7 @@ export const MISSED = 0, TAKEN = 1, HIT = 2;
  * falls on it, which nothing it trails takes or is used up by. `nest` for a hornet nest, which only a hay bale takes.
  * What a kart trails takes one blow: a second in the same tick gets through. Gives what became of it.
  */
-export function hitKart(index, from, nest = false) {
+export function hitKart(index: number, from: readonly number[], nest = false): number {
   const kart = field.karts[index];
   if (kart === undefined || !kart.on || kart.safe || field.hit.has(index)) return MISSED;
   const trails = kart.trails > 0 && !field.blocked.has(index);
@@ -27,11 +27,11 @@ export function hitKart(index, from, nest = false) {
   return HIT;
 }
 
-const fields = Object.fromEntries(["spun", "safe", "spinYaw", "hits"].map((n) => [n, pw.component("kart_items").property(n)]));
+const fields: Record<string, PwField> = Object.fromEntries(["spun", "safe", "spinYaw", "hits"].map((n) => [n, pw.component("kart_items").property(n)]));
 const racer = pw.field("kart", "racer");
 
 /** Starts a hit kart's spin from the way it faces (`heading`, in radians), and the time in which nothing hits it. */
-export function spinOut(kart, heading) {
+export function spinOut(kart: PwObject, heading: number) {
   kart.set(fields.spun, RULES.spin);
   kart.set(fields.safe, RULES.spin + RULES.safe);
   kart.set(fields.spinYaw, heading);

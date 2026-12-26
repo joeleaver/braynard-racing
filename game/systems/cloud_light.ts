@@ -16,7 +16,7 @@ const share = pw.field("cloudLight", "share");
  * share at night, so a wet midnight can still be driven. (On screen the drop is larger: by day the cameras also open
  * up under cloud, `dull` in systems/weathers.ts, and at night they don't.) */
 const NIGHT = 0.4;
-function look(height) {
+function look(height: number) {
   const t = Math.max(0, Math.min(1, (height + 8) / 23));
   return NIGHT + (1 - NIGHT) * t * t * (3 - 2 * t);
 }

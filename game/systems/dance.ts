@@ -12,21 +12,22 @@
 // - The song plays from the card's own object, so leaving the scene stops it.
 //
 // The speeds are set in `act`, before the engine moves the clips on, and what came of it is read in `react`.
+import type { Song } from "../data/songs";
 import { SONGS } from "../data/songs";
 import { LOOP, beatAt, goesRound, lateness, onward, placeAt, round, sectionOf } from "./dance_rules";
 
 const P = pw.component("song_player");
-const p = Object.fromEntries(["wait", "again", "soundLag", "ticks", "playing", "time", "beat", "section"].map((n) => [n, P.property(n)]));
+const p: Record<string, PwField> = Object.fromEntries(["wait", "again", "soundLag", "ticks", "playing", "time", "beat", "section"].map((n) => [n, P.property(n)]));
 const songName = P.text("song");
 const D = pw.component("dancer");
-const d = Object.fromEntries(["from", "at", "lastFrom", "lastAt", "off"].map((n) => [n, D.property(n)]));
-const clipFor = Object.fromEntries(["verse", "big", "finish"].map((n) => [n, D.text(n)]));
+const d: Record<string, PwField> = Object.fromEntries(["from", "at", "lastFrom", "lastAt", "off"].map((n) => [n, D.property(n)]));
+const clipFor: Record<string, PwTextField> = Object.fromEntries(["verse", "big", "finish"].map((n) => [n, D.text(n)]));
 const clip = D.text("clip");
 const last = D.text("last");
-const sounds = Object.fromEntries(Object.entries(SONGS).map(([name, s]) => [name, pw.sound(s.sound)]));
+const sounds: Record<string, PwSound> = Object.fromEntries(Object.entries(SONGS).map(([name, s]) => [name, pw.sound(s.sound)]));
 
 /** The song being danced to this tick: { song, beat, section }, or null for none. */
-let now = null;
+let now: { song: Song; beat: number; section: number } | null = null;
 /** Seconds in a tick of real time. Freezing the game's clock doesn't stop the song. */
 let tick = 0;
 
@@ -58,7 +59,7 @@ pw.registerSystem("song player", { includeComponents: ["song_player"] }, ({ obje
 });
 
 /** Whether a racer's clip is one that goes round: all but the one on their card for a part played once. */
-const loops = (racer, name) => Object.keys(clipFor).every((part) => goesRound(part) || racer.get(clipFor[part]) !== name);
+const loops = (racer: PwObject, name: string | null) => Object.keys(clipFor).every((part) => goesRound(part) || racer.get(clipFor[part]) !== name);
 
 pw.registerSystem("dance", { includeComponents: ["dancer", "animator"] }, ({ objects }) => {
   if (now === null || objects.dt === 0) return;
@@ -76,7 +77,7 @@ pw.registerSystem("dance", { includeComponents: ["dancer", "animator"] }, ({ obj
       racer.animator.fire(want);
     }
     // The one fading out keeps to the beat as well.
-    for (const [name, from, at] of [[last, d.lastFrom, d.lastAt], [clip, d.from, d.at]]) {
+    for (const [name, from, at] of [[last, d.lastFrom, d.lastAt], [clip, d.from, d.at]] satisfies [PwTextField, PwField, PwField][]) {
       const playing = racer.get(name);
       if (playing === "") continue;
       const round_ = loops(racer, playing);

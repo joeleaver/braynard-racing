@@ -4,6 +4,7 @@
 // The drift's feel is here too, so it is tuned in one place and every kart takes it when a race starts
 // or a roaming kart is picked (systems/grid.ts, systems/players.ts), whatever its card was saved with.
 // The drift target these numbers were tuned to is in Pimble: Braynard Racing › Design › Driving.
+import type { Ratings } from "./racers";
 
 /** The drift every racer shares: how it swings in, holds its speed, builds its sparks and pays out. */
 export const DRIFT = {
@@ -24,8 +25,8 @@ export const DRIFT = {
 };
 
 /** The kart card's stats for `r`, a racer's ratings, and the rigid body's mass. */
-export function statsOf(r) {
-  const step = (rating, middle, per) => middle + (rating - 3) * per;
+export function statsOf(r: Ratings) {
+  const step = (rating: number, middle: number, per: number) => middle + (rating - 3) * per;
   return {
     topSpeed: step(r.speed, 21, 0.9),
     engineForce: step(r.accel, 520, 45),

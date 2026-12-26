@@ -11,13 +11,14 @@
 // Clouds card, so every machine looks at the same clouds on the same tick.
 //
 // Runs in `act`, after systems/world.ts.
+import type { Vec2 } from "../data/shapes";
 import { hexOf } from "./light_colour";
 import { sky } from "./world";
 
 const C = pw.component("clouds");
-const c = Object.fromEntries(["x0", "z0", "size", "fade", "wind", "heading", "clear", "grow", "beat"].map((n) => [n, C.property(n)]));
+const c: Record<string, PwField> = Object.fromEntries(["x0", "z0", "size", "fade", "wind", "heading", "clear", "grow", "beat"].map((n) => [n, C.property(n)]));
 const K = pw.component("cloud");
-const k = Object.fromEntries(["width", "height", "cover", "shown"].map((n) => [n, K.property(n)]));
+const k: Record<string, PwField> = Object.fromEntries(["width", "height", "cover", "shown"].map((n) => [n, K.property(n)]));
 const position = pw.vec3("transform", "position");
 const scale = pw.vec3("transform", "scale");
 const RAD = Math.PI / 180;
@@ -26,8 +27,9 @@ const EASE = 0.08;
 /** How many ticks it takes to look at every cloud once. */
 const BEATS = 8;
 
+type Air = { at: Vec2; shift: Vec2; beat: number; x0: number; z0: number; size: number; fade: number; clear: number; swell: number; gloom: number; grey: number[] };
 /** This tick's settings from the Clouds card, or null with none in the scene. */
-let air = null;
+let air: Air | null = null;
 
 pw.registerSystem("cloud sky", { includeComponents: ["clouds"] }, ({ objects }) => {
   air = null;
@@ -42,7 +44,7 @@ pw.registerSystem("cloud sky", { includeComponents: ["clouds"] }, ({ objects }) 
     const [gx, gy, gz] = o.get(position);
     let x = gx + Math.sin(h) * v * objects.dt;
     let z = gz - Math.cos(h) * v * objects.dt;
-    const shift = [Math.abs(x) >= size ? Math.sign(x) * size : 0, Math.abs(z) >= size ? Math.sign(z) * size : 0];
+    const shift: Vec2 = [Math.abs(x) >= size ? Math.sign(x) * size : 0, Math.abs(z) >= size ? Math.sign(z) * size : 0];
     x -= shift[0];
     z -= shift[1];
     o.set(position, [x, gy, z]);
@@ -64,7 +66,7 @@ pw.registerSystem("cloud sky", { includeComponents: ["clouds"] }, ({ objects }) 
   }
 });
 
-const wrap = (v, lo, size) => lo + ((((v - lo) % size) + size) % size);
+const wrap = (v: number, lo: number, size: number) => lo + ((((v - lo) % size) + size) % size);
 
 pw.registerSystem("clouds", { includeComponents: ["cloud"] }, ({ objects }) => {
   if (!air) return;

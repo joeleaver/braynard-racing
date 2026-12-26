@@ -4,6 +4,7 @@
 // rewind or a player joining mid-game is right at once. Nothing else is remembered.
 //
 // Runs before the rivals (they read the colours and the stop lines); the lamps are lit after physics.
+import type { Vec3 } from "../data/shapes";
 import { race } from "./state";
 
 const N = pw.component("road_node");
@@ -22,15 +23,19 @@ const L = pw.component("signal_lamp");
 const lamp = { key: L.text("key"), group: L.property("group"), colour: pw.choice("signal_lamp", "colour") };
 const rivalsRule = pw.choice("road_rules", "rivals");
 
+/** A junction's lights: the groups that have green in each phase, how long each colour lasts, and how long they have run, in seconds. */
+type Plan = { phases: Set<number>[]; green: number; amber: number; allRed: number; clock: number };
+/** The line an arm's traffic stops at. */
+export type StopLine = { key: string; rule: string; group: number; middle: Vec3; edge: Vec3 };
 /** This tick's lights, by junction key, and stop lines, for the rivals (and later traffic). */
-const lights = new Map();
+const lights = new Map<string, Plan>();
 /** Each junction arm's stop line: its key, rule, signal group, its middle and its incoming edge in the world. */
-export const stopLines = [];
+export const stopLines: StopLine[] = [];
 /** The road rules card's choice this tick; the design's proposal without one. */
 let rivalsChoice = "obey in free roam";
 
 /** "green", "amber" or "red" for a junction's signal group now; null where the junction has no lights. */
-export function colourOf(key, group) {
+export function colourOf(key: string, group: number): "green" | "amber" | "red" | null {
   const plan = lights.get(key);
   if (plan === undefined) return null;
   const per = plan.green + plan.amber + plan.allRed;
@@ -63,7 +68,7 @@ pw.registerSystem("signals", { includeComponents: ["road_node"] }, ({ objects })
     if (count <= 0) continue;
     const clock = o.get(node.clock) + dt;
     o.set(node.clock, clock);
-    const phases = [];
+    const phases: Set<number>[] = [];
     for (let i = 0; i < Math.min(4, count); i++) {
       phases.push(new Set((o.get(node.phase[i]) ?? "").split(",").map((g) => Number(g)).filter((g) => g > 0)));
     }

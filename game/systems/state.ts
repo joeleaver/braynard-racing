@@ -2,6 +2,8 @@
 // top of each tick (systems/race.ts and systems/seats.ts), so a rewound or joined game rebuilds it
 // from the game state and never from what a machine remembered.
 
+import type { Vec2, Vec3 } from "../data/shapes";
+
 /** Where the race is: the lobby (picking racers), racing (countdown included), or the results. */
 export const LOBBY = 0;
 export const RACING = 1;
@@ -23,6 +25,17 @@ export const race = {
   roam: false,
 };
 
+/** A place and the way faced there, in radians. */
+export type Stands = { at: Vec3; heading: number };
+/** A seat's input to its free camera, for one tick. */
+export type Flying = { move: Vec2; look: Vec2; mouse: Vec2; rise: number; fast: boolean };
+/** A kart's order to go somewhere: to a place, or beside another seat's kart, `offset` metres right of it and behind it. */
+export type Send =
+  | { to: Vec3; heading: number; lift?: number; drop?: boolean; beside?: undefined; offset?: undefined }
+  | { beside: number; offset?: Vec2; to?: undefined; heading?: undefined; lift?: number; drop?: boolean };
+/** A seat in the game, for one tick. */
+export type Seat = { here: boolean; entered: boolean; picked: number; ready: boolean; name: string; object: PwObject };
+
 /** The testing tools this tick (systems/roam.ts, systems/dev.ts, systems/world.ts). */
 export const dev = {
   /** A Dev Tools card lets players open the dev menu. */
@@ -35,27 +48,27 @@ export const dev = {
   hour: 0,
   weather: 0,
   /** Each seat's input to its free camera this tick: { move, look, mouse, rise, fast }. */
-  flying: new Map(),
+  flying: new Map<number, Flying>(),
   /** Seats whose kart should wait: their menu is open or they fly. */
-  holding: new Set(),
+  holding: new Set<number>(),
   /** Seats with the pause menu open this tick. */
-  inMenu: new Set(),
+  inMenu: new Set<number>(),
   /** Karts' last orders this tick, by seat: { to: [x, y, z], heading, lift } from the save, a road race or the dev menu. */
-  sends: new Map(),
+  sends: new Map<number, Send>(),
   /** Blueprints to place this tick, from the dev menu's Spawn page: { seat, name }, in front of that seat's kart. */
-  spawns: [],
+  spawns: [] as { seat: number; name: string }[],
   /** Items to give this tick, by seat, from the dev menu: counted from 1 in data/items.ts. */
-  items: new Map(),
+  items: new Map<number, number>(),
   /** Each free camera's place this tick, by seat, for "the kart to the camera". */
-  cameras: new Map(),
+  cameras: new Map<number, Stands>(),
   /** Where each seat's kart is this tick: { at, heading } (systems/dev_hold.ts). */
-  kartAt: new Map(),
+  kartAt: new Map<number, Stands>(),
   /** Every Place this tick: { name, kind, at, heading }. */
-  places: [],
+  places: [] as (Stands & { name: string; kind: number })[],
 };
 
 /** Each seat in the game this tick, by seat number: whether somebody is there, and what they chose. */
-export const seats = new Map();
+export const seats = new Map<number, Seat>();
 
 /** Seat numbers with somebody on them who has come past the title screen, lowest first. */
 export function players() {
@@ -70,7 +83,7 @@ export function host() {
 }
 
 /** The racer a seat picked, 0 for none. */
-export function pickOf(seat) {
+export function pickOf(seat: number): number {
   const s = seats.get(seat);
   return s && s.here && s.entered ? s.picked : 0;
 }

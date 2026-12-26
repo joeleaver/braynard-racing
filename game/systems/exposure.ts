@@ -23,7 +23,7 @@ const CURVE = [
   [25, 0.95],
   [40, 1],
 ];
-function along(curve, x) {
+function along(curve: readonly (readonly number[])[], x: number): number {
   if (x <= curve[0][0]) return curve[0][1];
   for (let i = 1; i < curve.length; i++) {
     const [x1, y1] = curve[i];

@@ -18,7 +18,9 @@
 //   hazards      what is in the way (data/hazards.ts): { kind ("cows", "hoist" or "mud"), d (metres along the line) }, and for mud
 //                `to` (where it ends) and `side` (1 the right half of the road, -1 the left). A hoist's frame and the mud are in
 //                the scene for good, at the same place
-export const COURSES = [
+import type { Course, CourseLine, CourseRecord } from "./shapes";
+
+export const COURSES: Course[] = [
   {
     id: "milk-run",
     name: "The Milk Run",
@@ -53,24 +55,24 @@ export const COURSES = [
 ];
 
 /** Course `n`, counted from 1 as a kart's and the race's cards do; undefined for 0. */
-export const courseAt = (n) => COURSES[n - 1];
+export const courseAt = (n: number) => COURSES[n - 1];
 /** The number of the course called `id`, 0 for none. */
-export const courseNumber = (id) => COURSES.findIndex((c) => c.id === id) + 1;
+export const courseNumber = (id: string) => COURSES.findIndex((c) => c.id === id) + 1;
 
 /** The eggs a time can earn, worst first: a saved medal is a place in this list, counted from 1. */
 export const MEDALS = ["bronze", "silver", "gold"];
 /** The medal a time earns on a course: 3 gold, 2 silver, 1 bronze, 0 none. */
-export const medalFor = (course, time) => (time <= 0 ? 0 : time <= course.medals.gold ? 3 : time <= course.medals.silver ? 2 : time <= course.medals.bronze ? 1 : 0);
+export const medalFor = (course: Course, time: number) => (time <= 0 ? 0 : time <= course.medals.gold ? 3 : time <= course.medals.silver ? 2 : time <= course.medals.bronze ? 1 : 0);
 
 /** A course's laps for the HUD to count; null for a point-to-point one, whose checkpoints it counts instead (undefined, a track, counts laps). */
-export const lapsOf = (course) => (course !== undefined && !course.closed ? null : course?.laps);
+export const lapsOf = (course: Course | undefined) => (course !== undefined && !course.closed ? null : course?.laps);
 
 /**
  * What a finish earns: { time (as it is kept, to the millisecond), prize, medal (this race's), kept (the record
  * to save: { medal, best }), isNew (whether it beat the best before; equalling it doesn't) }. `before` is the
  * player's record until now, 0s for none.
  */
-export function earned(course, place, finished, before) {
+export function earned(course: Course, place: number, finished: number, before: CourseRecord) {
   const time = Math.round(finished * 1000) / 1000;
   const medal = medalFor(course, time);
   const isNew = before.best <= 0 || time < before.best;
@@ -78,7 +80,7 @@ export function earned(course, place, finished, before) {
 }
 
 /** Why a course can't be raced along its line (null where no road leads); null when it can. */
-export function problemWith(course, line) {
+export function problemWith(course: Course, line: CourseLine | null): string | null {
   if (line === null) return "no road leads through all its points";
   // A kart is never further along than the line's end, so a finish there or past it is never crossed.
   const end = line.length - 1;
@@ -89,14 +91,14 @@ export function problemWith(course, line) {
 }
 
 /** How long a course is to race, in metres: one lap of a loop, or start to finish. */
-export const lapOf = (course, line) => (course.closed ? line.length : course.finish - course.start);
+export const lapOf = (course: Course, line: CourseLine) => (course.closed ? line.length : course.finish - course.start);
 
 /** The grid's rows: two abreast, each row this far behind the one in front, the first this far behind the line. */
 const ROW = 5;
 const FIRST = 4;
 const ASIDE = 1.6;
 /** Grid place `slot` (1 at the front): { d (metres along the line), side (metres right of it) }. The right of each row starts half a row back. */
-export function gridPlace(course, slot) {
+export function gridPlace(course: Course, slot: number) {
   const row = Math.floor((slot - 1) / 2);
   const right = (slot - 1) % 2;
   return { d: course.start - FIRST - row * ROW - right * (ROW / 2), side: right ? ASIDE : -ASIDE };
@@ -106,4 +108,4 @@ export function gridPlace(course, slot) {
  * Whether a race ends for whoever is still out: `clock` seconds in, the first racer home at `first` (0 for
  * nobody yet). One race is on at a time, so a player who never finishes can't hold it up for ever.
  */
-export const outOfTime = (clock, first, { limit, longest }) => (first > 0 && clock - first > limit) || clock > longest;
+export const outOfTime = (clock: number, first: number, { limit, longest }: { limit: number; longest: number }) => (first > 0 && clock - first > limit) || clock > longest;

@@ -12,7 +12,7 @@ const speed = pw.field("kart", "speed");
 const driftDir = pw.field("kart", "driftDir");
 const progress = pw.field("kart", "progress");
 let tick = 0;
-const deg = (r) => ((r * 180) / Math.PI).toFixed(1);
+const deg = (r: number) => ((r * 180) / Math.PI).toFixed(1);
 
 pw.registerSystem("telemetry karts", { phase: "react", includeComponents: ["telemetry", "kart", "rigid_body"] }, ({ objects }) => {
   tick += 1;
@@ -37,7 +37,7 @@ pw.registerSystem("telemetry wheels", { phase: "react", includeComponents: ["tel
 //   D <tick> <seat> <x> <z> <heading°> <speed> <slip°> <yaw°/s> <drift> <charge> <boost> <steer ask> <surface>
 // slip is how far the nose is turned across the kart's path (positive into a right turn's outside);
 // heading is 0 along −Z, positive turning right. Nothing in a player's game says it.
-const probing = new Set();
+const probing = new Set<number>();
 // "rivals" (n: 1 on, 0 off): every kart the game drives logs, every 3 ticks,
 //   RV <tick> <racer> <x> <z> <speed> <drift> <charge> <tier> <boost> <progress> <last lap>
 // to see where the rivals drift and which sparks they reach. "nodrift" (n: 1 on, 0 off): the rivals never
@@ -48,9 +48,9 @@ let rivals = false;
 let solo = false;
 // "put" (place: "x,z,heading°", heading 0 along −Z, positive turning right): that seat's kart is dropped
 // there at rest, for a run on open ground. Testing only.
-const puts = new Map();
+const puts = new Map<number, number[]>();
 let ptick = 0;
-const P = Object.fromEntries(["human", "speed", "driftDir", "charge", "boost", "steerAsk", "racer", "tier", "progress", "lastLap"].map((n) => [n, pw.field("kart", n)]));
+const P: Record<string, PwField> = Object.fromEntries(["human", "speed", "driftDir", "charge", "boost", "steerAsk", "racer", "tier", "progress", "lastLap"].map((n) => [n, pw.field("kart", n)]));
 
 pw.registerSystem("telemetry drift probe", { phase: "react", includeComponents: ["kart", "rigid_body"], events: ["dev"] }, ({ objects, events, physics }) => {
   // Only where the dev tools are on (a Dev Tools card), as the dev menu's own actions: in a shared game

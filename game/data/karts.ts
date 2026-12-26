@@ -15,7 +15,7 @@ export const KARTS = [
 ];
 
 /** Racer `n`'s base kart (1 to 8). */
-export const kartOf = (n) => KARTS[n - 1];
+export const kartOf = (n: number) => KARTS[n - 1];
 
 /** The shared effects set: each piece's blueprint, the socket it goes on, and the Kart Build link that keeps it. */
 export const EFFECTS = [

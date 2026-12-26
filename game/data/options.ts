@@ -1,6 +1,6 @@
 // The Settings tab's on/off options (systems/settings.ts keeps them; the seat's `opts` holds the bits).
 /** Each option's bit on the seat, which part of the save keeps it, and whether it starts on. */
-export const OPTIONS = {
+export const OPTIONS: Record<string, [bit: number, part: "game" | "access", on: boolean]> = {
   driftToggle: [1, "game", false],
   autoGas: [2, "game", false],
   bigText: [4, "access", false],
@@ -16,4 +16,4 @@ export const OPTIONS = {
 };
 
 /** Whether an option is on in a seat's `opts`. */
-export const isOn = (opts, name) => (opts & OPTIONS[name][0]) !== 0;
+export const isOn = (opts: number, name: string) => (opts & OPTIONS[name][0]) !== 0;
